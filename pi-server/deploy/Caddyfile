@@ -1,0 +1,14 @@
+http://photocol.local, http://photopi.local, :80 {
+	request_body {
+		max_size 100MB
+	}
+
+	@backend path /api/* /media/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

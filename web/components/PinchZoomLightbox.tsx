@@ -1,0 +1,898 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+} from "motion/react";
+import { getStoredUploadPin, setStoredUploadPin } from "@/lib/media-client";
+import type { Photo } from "@/types/photo";
+
+interface PinchZoomLightboxProps {
+  photo: Photo | null;
+  photos: Photo[];
+  vaultOnline: boolean;
+  isMockMode?: boolean;
+  onClose: () => void;
+  onNavigate: (photo: Photo) => void;
+  onToggleFeatured?: (photo: Photo, pin: string) => Promise<void>;
+  onDeletePhoto?: (photo: Photo, pin: string) => Promise<void>;
+}
+
+const MIN_SCALE = 1;
+const MAX_SCALE = 4;
+const DOUBLE_TAP_SCALE = 2.5;
+const SPRING_OPTIONS = {
+  type: "spring" as const,
+  stiffness: 340,
+  damping: 32,
+  mass: 0.75,
+};
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
+
+function clampPan(
+  nextX: number,
+  nextY: number,
+  nextScale: number,
+  renderedW: number,
+  renderedH: number,
+  viewportW: number,
+  viewportH: number
+) {
+  const maxX = Math.max(0, (renderedW * nextScale - viewportW) / 2);
+  const maxY = Math.max(0, (renderedH * nextScale - viewportH) / 2);
+  return {
+    x: Math.min(maxX, Math.max(-maxX, nextX)),
+    y: Math.min(maxY, Math.max(-maxY, nextY)),
+  };
+}
+
+function formatTakenDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+  });
+}
+
+export function PinchZoomLightbox({
+  photo,
+  photos,
+  vaultOnline,
+  isMockMode = false,
+  onClose,
+  onNavigate,
+  onToggleFeatured,
+  onDeletePhoto,
+}: PinchZoomLightboxProps) {
+  const [darkroom, setDarkroom] = useState(false);
+  const [showExifDrawer, setShowExifDrawer] = useState(false);
+  const [zoomLabel, setZoomLabel] = useState("1.0x");
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [showPinPrompt, setShowPinPrompt] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"feature" | "delete" | null>(
+    null
+  );
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const scale = useMotionValue(1);
+
+  const activePointers = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const gestureRef = useRef<{
+    mode: "none" | "pinch" | "pan" | "swipe";
+    startScale: number;
+    startX: number;
+    startY: number;
+    startDist: number;
+    startMidX: number;
+    startMidY: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
+  }>({
+    mode: "none",
+    startScale: 1,
+    startX: 0,
+    startY: 0,
+    startDist: 0,
+    startMidX: 0,
+    startMidY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastTime: 0,
+    vx: 0,
+    vy: 0,
+  });
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({
+    time: 0,
+    x: 0,
+    y: 0,
+  });
+
+  const currentIndex = photo
+    ? photos.findIndex((item) => item.id === photo.id)
+    : -1;
+  const hasPrev = currentIndex > 0;
+  const hasNext = currentIndex >= 0 && currentIndex < photos.length - 1;
+
+  const goPrev = useCallback(() => {
+    if (hasPrev) {
+      onNavigate(photos[currentIndex - 1]);
+    }
+  }, [hasPrev, photos, currentIndex, onNavigate]);
+
+  const goNext = useCallback(() => {
+    if (hasNext) {
+      onNavigate(photos[currentIndex + 1]);
+    }
+  }, [hasNext, photos, currentIndex, onNavigate]);
+
+  const getGeometry = useCallback(() => {
+    const stage = stageRef.current;
+    const img = imgRef.current;
+    const viewportW = stage?.clientWidth ?? window.innerWidth;
+    const viewportH = stage?.clientHeight ?? window.innerHeight;
+    const renderedW = img?.offsetWidth ?? viewportW * 0.8;
+    const renderedH = img?.offsetHeight ?? viewportH * 0.8;
+    const rect = stage?.getBoundingClientRect();
+    const centerX = rect ? rect.left + rect.width / 2 : viewportW / 2;
+    const centerY = rect ? rect.top + rect.height / 2 : viewportH / 2;
+    return { viewportW, viewportH, renderedW, renderedH, centerX, centerY };
+  }, []);
+
+  const resetZoom = useCallback(
+    (immediate = false) => {
+      if (immediate) {
+        x.set(0);
+        y.set(0);
+        scale.set(1);
+        return;
+      }
+      animate(x, 0, SPRING_OPTIONS);
+      animate(y, 0, SPRING_OPTIONS);
+      animate(scale, 1, SPRING_OPTIONS);
+    },
+    [x, y, scale]
+  );
+
+  // Sync live zoom readout without touching React state on pan translations
+  useEffect(() => {
+    const unsub = scale.on("change", (latest) => {
+      setZoomLabel(`${latest.toFixed(1)}x`);
+      setIsZoomed(latest > 1.02);
+    });
+    return () => unsub();
+  }, [scale]);
+
+  // Reset transforms and transient management state when photo changes
+  useEffect(() => {
+    if (!photo) return;
+    resetZoom(true);
+    activePointers.current.clear();
+    gestureRef.current.mode = "none";
+    setConfirmDelete(false);
+    setActionError(null);
+    setShowPinPrompt(false);
+    setPendingAction(null);
+    setPinInput(getStoredUploadPin());
+  }, [photo?.id, resetZoom, photo]);
+
+  // Body scroll lock while open
+  useEffect(() => {
+    if (!photo) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [photo]);
+
+  // Keyboard shortcuts (ignored when typing inside PIN input)
+  useEffect(() => {
+    if (!photo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        if (e.key === "Escape") {
+          setShowPinPrompt(false);
+          setPendingAction(null);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === "0") {
+        e.preventDefault();
+        resetZoom(false);
+      } else if (e.key === "i" || e.key === "I") {
+        e.preventDefault();
+        setShowExifDrawer((v) => !v);
+      } else if (e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        setDarkroom((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [photo, onClose, goPrev, goNext, resetZoom]);
+
+  const executeToggleFeatured = async (pinToUse: string) => {
+    if (!photo || !onToggleFeatured || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await onToggleFeatured(photo, pinToUse);
+      setStoredUploadPin(pinToUse);
+      setShowPinPrompt(false);
+      setPendingAction(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Update failed";
+      setActionError(msg);
+      if (msg.toLowerCase().includes("pin")) {
+        setStoredUploadPin("");
+        setPinInput("");
+        setShowPinPrompt(true);
+        setPendingAction("feature");
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const executeDeletePhoto = async (pinToUse: string) => {
+    if (!photo || !onDeletePhoto || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await onDeletePhoto(photo, pinToUse);
+      setStoredUploadPin(pinToUse);
+      setShowPinPrompt(false);
+      setPendingAction(null);
+      setConfirmDelete(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Delete failed";
+      setActionError(msg);
+      if (msg.toLowerCase().includes("pin")) {
+        setStoredUploadPin("");
+        setPinInput("");
+        setShowPinPrompt(true);
+        setPendingAction("delete");
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleFeatureClick = () => {
+    if (!photo || !onToggleFeatured || actionBusy) return;
+    const stored = pinInput.trim() || getStoredUploadPin();
+    if (!stored) {
+      setPendingAction("feature");
+      setShowPinPrompt(true);
+      setActionError(null);
+      return;
+    }
+    void executeToggleFeatured(stored);
+  };
+
+  const handleDeleteClick = () => {
+    if (!photo || !onDeletePhoto || actionBusy) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    const stored = pinInput.trim() || getStoredUploadPin();
+    if (!stored) {
+      setPendingAction("delete");
+      setShowPinPrompt(true);
+      setActionError(null);
+      return;
+    }
+    void executeDeletePhoto(stored);
+  };
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = pinInput.trim();
+    if (!cleaned) return;
+    if (pendingAction === "delete") {
+      void executeDeletePhoto(cleaned);
+    } else {
+      void executeToggleFeatured(cleaned);
+    }
+  };
+
+  const zoomAtPoint = useCallback(
+    (
+      targetScaleRaw: number,
+      clientX: number,
+      clientY: number,
+      withSpring: boolean
+    ) => {
+      const targetScale = clamp(targetScaleRaw, MIN_SCALE, MAX_SCALE);
+      const currentScale = scale.get();
+      const { viewportW, viewportH, renderedW, renderedH, centerX, centerY } =
+        getGeometry();
+
+      if (targetScale <= 1.01) {
+        if (withSpring) {
+          animate(scale, 1, SPRING_OPTIONS);
+          animate(x, 0, SPRING_OPTIONS);
+          animate(y, 0, SPRING_OPTIONS);
+        } else {
+          scale.set(1);
+          x.set(0);
+          y.set(0);
+        }
+        return;
+      }
+
+      const relX = clientX - centerX;
+      const relY = clientY - centerY;
+      const ratio = targetScale / currentScale;
+
+      const rawX = relX - (relX - x.get()) * ratio;
+      const rawY = relY - (relY - y.get()) * ratio;
+
+      const clamped = clampPan(
+        rawX,
+        rawY,
+        targetScale,
+        renderedW,
+        renderedH,
+        viewportW,
+        viewportH
+      );
+
+      if (withSpring) {
+        animate(scale, targetScale, SPRING_OPTIONS);
+        animate(x, clamped.x, SPRING_OPTIONS);
+        animate(y, clamped.y, SPRING_OPTIONS);
+      } else {
+        scale.set(targetScale);
+        x.set(clamped.x);
+        y.set(clamped.y);
+      }
+    },
+    [getGeometry, scale, x, y]
+  );
+
+  // Non-passive wheel / trackpad zoom toward cursor
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || !photo) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0045);
+      const nextScale = clamp(scale.get() * factor, MIN_SCALE, MAX_SCALE);
+      zoomAtPoint(nextScale, e.clientX, e.clientY, false);
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [photo, scale, zoomAtPoint]);
+
+  const handleDoubleTap = (clientX: number, clientY: number) => {
+    if (scale.get() > 1.15) {
+      resetZoom(false);
+    } else {
+      zoomAtPoint(DOUBLE_TAP_SCALE, clientX, clientY, true);
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const pointers = Array.from(activePointers.current.values());
+    if (pointers.length === 2) {
+      const dx = pointers[1].x - pointers[0].x;
+      const dy = pointers[1].y - pointers[0].y;
+      gestureRef.current = {
+        mode: "pinch",
+        startScale: scale.get(),
+        startX: x.get(),
+        startY: y.get(),
+        startDist: Math.hypot(dx, dy) || 1,
+        startMidX: (pointers[0].x + pointers[1].x) / 2,
+        startMidY: (pointers[0].y + pointers[1].y) / 2,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: performance.now(),
+        vx: 0,
+        vy: 0,
+      };
+      return;
+    }
+
+    if (pointers.length === 1) {
+      const now = performance.now();
+      const dt = now - lastTapRef.current.time;
+      const dist = Math.hypot(
+        e.clientX - lastTapRef.current.x,
+        e.clientY - lastTapRef.current.y
+      );
+      if (e.pointerType !== "mouse" && dt < 280 && dist < 28) {
+        lastTapRef.current.time = 0;
+        handleDoubleTap(e.clientX, e.clientY);
+        return;
+      }
+      lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+
+      const currentScale = scale.get();
+      gestureRef.current = {
+        mode: currentScale > 1.02 ? "pan" : "swipe",
+        startScale: currentScale,
+        startX: x.get(),
+        startY: y.get(),
+        startDist: 0,
+        startMidX: e.clientX,
+        startMidY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: now,
+        vx: 0,
+        vy: 0,
+      };
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointers.current.has(e.pointerId)) return;
+    activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gestureRef.current;
+
+    const pointers = Array.from(activePointers.current.values());
+    if (pointers.length === 2 && g.mode === "pinch") {
+      const dx = pointers[1].x - pointers[0].x;
+      const dy = pointers[1].y - pointers[0].y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const midX = (pointers[0].x + pointers[1].x) / 2;
+      const midY = (pointers[0].y + pointers[1].y) / 2;
+
+      const nextScale = clamp(
+        g.startScale * (dist / g.startDist),
+        MIN_SCALE,
+        MAX_SCALE
+      );
+      const { viewportW, viewportH, renderedW, renderedH, centerX, centerY } =
+        getGeometry();
+
+      const relStartX = g.startMidX - centerX;
+      const relStartY = g.startMidY - centerY;
+      const ratio = nextScale / g.startScale;
+
+      const rawX =
+        relStartX - (relStartX - g.startX) * ratio + (midX - g.startMidX);
+      const rawY =
+        relStartY - (relStartY - g.startY) * ratio + (midY - g.startMidY);
+
+      const clamped = clampPan(
+        rawX,
+        rawY,
+        nextScale,
+        renderedW,
+        renderedH,
+        viewportW,
+        viewportH
+      );
+      scale.set(nextScale);
+      x.set(clamped.x);
+      y.set(clamped.y);
+      return;
+    }
+
+    if (pointers.length === 1 && (g.mode === "pan" || g.mode === "swipe")) {
+      const now = performance.now();
+      const dt = Math.max(1, now - g.lastTime);
+      const stepVx = (e.clientX - g.lastX) / dt;
+      const stepVy = (e.clientY - g.lastY) / dt;
+      g.vx = stepVx * 0.7 + g.vx * 0.3;
+      g.vy = stepVy * 0.7 + g.vy * 0.3;
+      g.lastX = e.clientX;
+      g.lastY = e.clientY;
+      g.lastTime = now;
+
+      const deltaX = e.clientX - g.startMidX;
+      const deltaY = e.clientY - g.startMidY;
+
+      if (g.mode === "pan") {
+        const { viewportW, viewportH, renderedW, renderedH } = getGeometry();
+        const clamped = clampPan(
+          g.startX + deltaX,
+          g.startY + deltaY,
+          scale.get(),
+          renderedW,
+          renderedH,
+          viewportW,
+          viewportH
+        );
+        x.set(clamped.x);
+        y.set(clamped.y);
+      } else {
+        // Unzoomed swipe preview (prefer dominant axis)
+        if (Math.abs(deltaX) > Math.abs(deltaY)) {
+          x.set(deltaX * 0.55);
+          y.set(0);
+        } else {
+          y.set(deltaY * 0.75);
+          x.set(0);
+        }
+      }
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointers.current.delete(e.pointerId);
+    const g = gestureRef.current;
+
+    if (activePointers.current.size === 0) {
+      if (g.mode === "pan") {
+        const { viewportW, viewportH, renderedW, renderedH } = getGeometry();
+        const momentumX = x.get() + g.vx * 180;
+        const momentumY = y.get() + g.vy * 180;
+        const clamped = clampPan(
+          momentumX,
+          momentumY,
+          scale.get(),
+          renderedW,
+          renderedH,
+          viewportW,
+          viewportH
+        );
+        animate(x, clamped.x, {
+          type: "spring",
+          stiffness: 220,
+          damping: 30,
+          mass: 0.9,
+        });
+        animate(y, clamped.y, {
+          type: "spring",
+          stiffness: 220,
+          damping: 30,
+          mass: 0.9,
+        });
+      } else if (g.mode === "swipe") {
+        const dx = e.clientX - g.startMidX;
+        const dy = e.clientY - g.startMidY;
+
+        if (Math.abs(dy) > 95 && Math.abs(dy) > Math.abs(dx)) {
+          onClose();
+        } else if (dx > 85 && hasPrev) {
+          goPrev();
+        } else if (dx < -85 && hasNext) {
+          goNext();
+        } else {
+          animate(x, 0, SPRING_OPTIONS);
+          animate(y, 0, SPRING_OPTIONS);
+        }
+      } else if (g.mode === "pinch" && scale.get() <= 1.03) {
+        resetZoom(false);
+      }
+      g.mode = "none";
+    }
+  };
+
+  const surfaceBg = darkroom ? "bg-[#0E110E]" : "bg-[#FAF7F0]";
+  const inkPrimary = darkroom ? "text-[#FAF7F0]" : "text-[#111811]";
+  const inkMuted = darkroom ? "text-[#9CA098]" : "text-[#6B6A64]";
+  const divider = darkroom
+    ? "border-[rgba(250,247,240,0.14)]"
+    : "border-[rgba(17,24,17,0.12)]";
+
+  return (
+    <AnimatePresence>
+      {photo && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspecting ${photo.title}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
+          className={`fixed inset-0 z-50 flex flex-col transition-colors duration-200 ${surfaceBg} ${inkPrimary}`}
+        >
+          {/* Top Minimal Bar */}
+          <header
+            className={`relative z-20 flex items-center justify-between border-b px-4 py-3 md:px-8 ${divider}`}
+          >
+            <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.12em]">
+              <span>
+                {currentIndex >= 0
+                  ? `${String(currentIndex + 1).padStart(2, "0")} / ${String(
+                      photos.length
+                    ).padStart(2, "0")}`
+                  : "PLATE"}
+              </span>
+              <span className={`hidden sm:inline ${inkMuted}`}>
+                {photo.album}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.1em]">
+              <button
+                type="button"
+                onClick={() => setDarkroom((v) => !v)}
+                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+              >
+                {darkroom ? "Paper [D]" : "Darkroom [D]"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExifDrawer((v) => !v)}
+                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+              >
+                EXIF [I]
+              </button>
+              <button
+                type="button"
+                onClick={() => resetZoom(false)}
+                className={`hidden cursor-pointer border px-2.5 py-1 sm:inline-block ${divider} hover:opacity-80`}
+              >
+                1:1 [0]
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close viewer"
+                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+              >
+                Close [Esc]
+              </button>
+            </div>
+          </header>
+
+          {/* Interactive Pinch-Zoom Stage */}
+          <div
+            ref={stageRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUpOrCancel}
+            onPointerCancel={handlePointerUpOrCancel}
+            onDoubleClick={(e) => handleDoubleTap(e.clientX, e.clientY)}
+            className={`relative flex flex-1 touch-none select-none items-center justify-center overflow-hidden ${
+              isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"
+            }`}
+          >
+            {/* Previous / Next Controls */}
+            {hasPrev && !isZoomed && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrev();
+                }}
+                aria-label="Previous plate"
+                className={`absolute left-3 z-20 hidden cursor-pointer border px-3 py-2 font-mono text-xs backdrop-blur-xs md:block ${divider} ${
+                  darkroom ? "bg-[#0E110E]/75" : "bg-[#FAF7F0]/80"
+                }`}
+              >
+                ←
+              </button>
+            )}
+            {hasNext && !isZoomed && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNext();
+                }}
+                aria-label="Next plate"
+                className={`absolute right-3 z-20 hidden cursor-pointer border px-3 py-2 font-mono text-xs backdrop-blur-xs md:block ${divider} ${
+                  darkroom ? "bg-[#0E110E]/75" : "bg-[#FAF7F0]/80"
+                }`}
+              >
+                →
+              </button>
+            )}
+
+            <motion.div
+              style={{ x, y, scale }}
+              className="flex items-center justify-center will-change-transform"
+            >
+              <img
+                ref={imgRef}
+                src={photo.previewUrl}
+                alt={photo.title}
+                loading="eager"
+                decoding="async"
+                draggable={false}
+                style={{
+                  aspectRatio: `${photo.aspectRatio}`,
+                  backgroundColor: photo.dominantColor,
+                }}
+                className="max-h-[calc(100vh-150px)] max-w-[92vw] object-contain"
+              />
+            </motion.div>
+
+            {/* Slide-in EXIF Telemetry Drawer */}
+            <AnimatePresence>
+              {showExifDrawer && (
+                <motion.aside
+                  initial={{ opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 24 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`absolute right-4 top-4 z-30 w-72 border p-5 backdrop-blur-sm ${divider} ${
+                    darkroom ? "bg-[#0E110E]/92" : "bg-[#FAF7F0]/95"
+                  }`}
+                >
+                  <p className={`font-mono text-[10px] uppercase tracking-[0.18em] ${inkMuted}`}>
+                    Plate Telemetry
+                  </p>
+                  <h2 className="mt-1.5 text-base font-medium tracking-[-0.01em]">
+                    {photo.title}
+                  </h2>
+
+                  <dl className="mt-4 space-y-2.5 font-mono text-[11px]">
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Camera</dt>
+                      <dd className="text-right">{photo.exif.camera}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Lens</dt>
+                      <dd className="text-right">{photo.exif.lens}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Focal</dt>
+                      <dd>{photo.exif.focalLength}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Aperture</dt>
+                      <dd>{photo.exif.aperture}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Shutter</dt>
+                      <dd>{photo.exif.shutter}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>ISO</dt>
+                      <dd>{photo.exif.iso}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Native</dt>
+                      <dd>
+                        {photo.width} × {photo.height}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className={inkMuted}>Captured</dt>
+                      <dd>{formatTakenDate(photo.exif.takenAt)}</dd>
+                    </div>
+                  </dl>
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Whisper-Quiet Bottom Telemetry Bar */}
+          <footer
+            className={`relative z-20 flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 md:px-8 ${divider}`}
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium tracking-[-0.01em]">
+                {photo.title}
+              </p>
+              <p className={`truncate font-mono text-[11px] ${inkMuted}`}>
+                {photo.exif.camera} · {photo.exif.lens}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+              <span className={inkMuted}>
+                {photo.exif.aperture} · {photo.exif.shutter} · ISO{" "}
+                {photo.exif.iso} · {photo.exif.focalLength}
+              </span>
+
+              <span className={`border px-2 py-0.5 ${divider}`}>
+                {zoomLabel}
+              </span>
+
+              {!isMockMode && onToggleFeatured && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handleFeatureClick}
+                  className={`cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors ${divider} hover:opacity-80 disabled:opacity-45`}
+                >
+                  {photo.featured ? "In Orbit ✓" : "Feature Orbit"}
+                </button>
+              )}
+
+              {!isMockMode && onDeletePhoto && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handleDeleteClick}
+                  className={`cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors ${
+                    confirmDelete
+                      ? "border-[#8B2E2E] text-[#8B2E2E]"
+                      : divider
+                  } hover:opacity-80 disabled:opacity-45`}
+                >
+                  {confirmDelete ? "Confirm Delete" : "Delete"}
+                </button>
+              )}
+
+              {showPinPrompt && (
+                <form
+                  onSubmit={handlePinSubmit}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    placeholder="PIN"
+                    autoFocus
+                    className={`w-20 border bg-transparent px-2 py-1 text-[11px] focus:outline-none ${divider}`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={actionBusy}
+                    className={`cursor-pointer border px-2 py-1 uppercase tracking-[0.08em] ${divider}`}
+                  >
+                    OK
+                  </button>
+                </form>
+              )}
+
+              {actionError && (
+                <span className="text-[10px] text-[#8B2E2E]">
+                  {actionError}
+                </span>
+              )}
+
+              {vaultOnline ? (
+                <a
+                  href={photo.originalUrl}
+                  download
+                  className={`border px-3 py-1 uppercase tracking-[0.1em] transition-colors ${divider} hover:opacity-80`}
+                >
+                  Download Original
+                </a>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  className={`border px-3 py-1 uppercase tracking-[0.08em] opacity-65 ${divider} ${inkMuted}`}
+                >
+                  Vault Offline (Preview Only)
+                </span>
+              )}
+            </div>
+          </footer>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paper: #faf7f0;
+  --color-ink: #111811;
+  --color-stone: #6b6a64;
+  --color-hairline: rgba(17, 24, 17, 0.12);
+  --color-darkroom: #0e110e;
+}
+
+:root {
+  color-scheme: light;
+  --surface-paper: #faf7f0;
+  --surface-darkroom: #0e110e;
+  --ink-primary: #111811;
+  --ink-stone: #6b6a64;
+  --hairline: rgba(17, 24, 17, 0.12);
+}
+
+html,
+body {
+  background-color: var(--surface-paper);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: #111811;
+  color: #faf7f0;
+}
+
+/* Subtle matte cotton-paper texture overlay (non-interactive) */
+.paper-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
+}
+
+/* Minimal archival scrollbar for horizontal filmstrip */
+.filmstrip-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.filmstrip-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.filmstrip-scroll::-webkit-scrollbar-thumb {
+  background: rgba(17, 24, 17, 0.18);
+}
+
+.filmstrip-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 24, 17, 0.36);
+}

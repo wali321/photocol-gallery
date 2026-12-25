@@ -1,0 +1,32 @@
+# Ignore home-directory dotfiles and runtime directories
+/.*
+!.gitignore
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
+
+# Python / FastAPI
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets and local environment overrides
+.env
+.env.local
+.env.*.local
+!pi-server/.env.example
+!web/.env.example
+
+# SQLite & local vault media
+*.db
+*.db-wal
+*.db-shm
+
+# OS / Editor
+.DS_Store
+Thumbs.db
