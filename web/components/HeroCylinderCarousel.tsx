@@ -9,9 +9,9 @@ interface HeroCylinderCarouselProps {
   onSelectPhoto: (photo: Photo) => void;
 }
 
-const AUTO_SPIN_DEG_PER_SEC = 8;
-const MAX_PLATES = 12;
-const MIN_PLATES = 3;
+const SLOT_COUNT = 14;
+const STEP_DEG = 360 / SLOT_COUNT;
+const AUTO_SPIN_DEG_PER_SEC = 6;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 
 function normalizeIndex(idx: number, total: number): number {
@@ -19,12 +19,17 @@ function normalizeIndex(idx: number, total: number): number {
   return ((idx % total) + total) % total;
 }
 
+function getWrappedAngleDeg(deg: number): number {
+  const mod = ((deg % 360) + 360) % 360;
+  return mod > 180 ? mod - 360 : mod;
+}
+
 export function HeroCylinderCarousel({
   photos,
   fallbackPhotos = [],
   onSelectPhoto,
 }: HeroCylinderCarouselProps) {
-  const plates = useMemo(() => {
+  const uniquePool = useMemo(() => {
     const seen = new Set<string>();
     const featuredList: Photo[] = [];
     const restList: Photo[] = [];
@@ -32,41 +37,41 @@ export function HeroCylinderCarousel({
     for (const p of photos) {
       if (seen.has(p.id)) continue;
       seen.add(p.id);
-      if (p.featured) {
-        featuredList.push(p);
-      } else {
-        restList.push(p);
-      }
+      if (p.featured) featuredList.push(p);
+      else restList.push(p);
     }
 
     for (const p of fallbackPhotos) {
       if (seen.has(p.id)) continue;
       seen.add(p.id);
-      if (p.featured) {
-        featuredList.push(p);
-      } else {
-        restList.push(p);
-      }
+      if (p.featured) featuredList.push(p);
+      else restList.push(p);
     }
 
-    const combined =
-      featuredList.length >= MIN_PLATES
-        ? featuredList
+    const ordered =
+      featuredList.length >= 3
+        ? [...featuredList, ...restList]
         : [...featuredList, ...restList];
 
-    return combined.slice(0, MAX_PLATES);
+    return ordered.slice(0, SLOT_COUNT);
   }, [photos, fallbackPhotos]);
 
-  const count = plates.length;
-  const stepDeg = count > 0 ? 360 / count : 360;
+  const slots = useMemo(() => {
+    if (uniquePool.length === 0) return [];
+    return Array.from({ length: SLOT_COUNT }, (_, idx) => {
+      return uniquePool[idx % uniquePool.length];
+    });
+  }, [uniquePool]);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const ringRef = useRef<HTMLDivElement | null>(null);
+  const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const [dimensions, setDimensions] = useState({
-    cardWidth: 260,
-    cardHeight: 330,
-    gap: 28,
+    cardWidth: 232,
+    cardHeight: 310,
+    gap: 18,
+    perspective: 900,
   });
   const [frontIndex, setFrontIndex] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -84,14 +89,13 @@ export function HeroCylinderCarousel({
   const frontIndexRef = useRef(0);
 
   const radiusPx = useMemo(() => {
-    const n = Math.max(count, MIN_PLATES);
-    return (
-      Math.round(dimensions.cardWidth / 2 / Math.tan(Math.PI / n)) +
-      dimensions.gap
+    return Math.round(
+      (dimensions.cardWidth + dimensions.gap) / 2 / Math.tan(Math.PI / SLOT_COUNT)
     );
-  }, [count, dimensions.cardWidth, dimensions.gap]);
+  }, [dimensions.cardWidth, dimensions.gap]);
 
-  // Respect prefers-reduced-motion
+  const zOffsetPx = useMemo(() => Math.round(radiusPx * 0.44), [radiusPx]);
+
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setPrefersReducedMotion(mq.matches);
@@ -100,7 +104,6 @@ export function HeroCylinderCarousel({
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // Responsive plate sizing via ResizeObserver
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -108,11 +111,26 @@ export function HeroCylinderCarousel({
     const updateSize = () => {
       const w = el.clientWidth;
       if (w >= 1100) {
-        setDimensions({ cardWidth: 270, cardHeight: 340, gap: 34 });
+        setDimensions({
+          cardWidth: 232,
+          cardHeight: 310,
+          gap: 18,
+          perspective: 900,
+        });
       } else if (w >= 720) {
-        setDimensions({ cardWidth: 225, cardHeight: 285, gap: 26 });
+        setDimensions({
+          cardWidth: 192,
+          cardHeight: 260,
+          gap: 14,
+          perspective: 780,
+        });
       } else {
-        setDimensions({ cardWidth: 180, cardHeight: 230, gap: 18 });
+        setDimensions({
+          cardWidth: 148,
+          cardHeight: 204,
+          gap: 10,
+          perspective: 640,
+        });
       }
     };
 
@@ -126,27 +144,35 @@ export function HeroCylinderCarousel({
     (deg: number) => {
       const ring = ringRef.current;
       if (ring) {
-        ring.style.transform = `translate3d(0, 0, ${-radiusPx}px) rotateY(${deg}deg)`;
+        ring.style.transform = `translate3d(0, 0, ${zOffsetPx}px) rotateY(${deg}deg)`;
       }
-      if (count > 0) {
-        const idx = normalizeIndex(Math.round(-deg / stepDeg), count);
+
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        const cardEl = slotRefs.current[i];
+        if (!cardEl) continue;
+        const relDeg = getWrappedAngleDeg(i * STEP_DEG + deg);
+        const visible = Math.abs(relDeg) <= 86;
+        cardEl.style.visibility = visible ? "visible" : "hidden";
+        cardEl.style.pointerEvents = visible ? "auto" : "none";
+      }
+
+      if (slots.length > 0) {
+        const idx = normalizeIndex(Math.round(-deg / STEP_DEG), SLOT_COUNT);
         if (idx !== frontIndexRef.current) {
           frontIndexRef.current = idx;
           setFrontIndex(idx);
         }
       }
     },
-    [radiusPx, count, stepDeg]
+    [zOffsetPx, slots.length]
   );
 
-  // Sync transform immediately when radius or plate count changes
   useEffect(() => {
     syncRingTransform(angleRef.current);
-  }, [syncRingTransform]);
+  }, [syncRingTransform, radiusPx]);
 
-  // 60fps requestAnimationFrame loop (zero React state updates per frame)
   useEffect(() => {
-    if (count === 0) return;
+    if (slots.length === 0) return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -185,17 +211,17 @@ export function HeroCylinderCarousel({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [count, prefersReducedMotion, syncRingTransform]);
+  }, [slots.length, prefersReducedMotion, syncRingTransform]);
 
   const stepCarousel = useCallback(
     (direction: -1 | 1) => {
-      if (count === 0) return;
+      if (slots.length === 0) return;
       velocityRef.current = 0;
       const base = targetAngleRef.current ?? angleRef.current;
-      const snapped = Math.round(base / stepDeg) * stepDeg;
-      targetAngleRef.current = snapped - direction * stepDeg;
+      const snapped = Math.round(base / STEP_DEG) * STEP_DEG;
+      targetAngleRef.current = snapped - direction * STEP_DEG;
     },
-    [count, stepDeg]
+    [slots.length]
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -222,9 +248,10 @@ export function HeroCylinderCarousel({
       Math.abs(e.clientX - pointerStartXRef.current)
     );
 
-    const degDelta = dx * 0.28;
+    // Concave inner back wall: dragging right decreases rotateY so visible plates follow cursor right
+    const degDelta = -dx * 0.22;
     angleRef.current += degDelta;
-    velocityRef.current = (degDelta / dt) * 0.75;
+    velocityRef.current = (degDelta / dt) * 0.72;
 
     pointerLastXRef.current = e.clientX;
     pointerLastTimeRef.current = now;
@@ -245,7 +272,7 @@ export function HeroCylinderCarousel({
       e.preventDefault();
       stepCarousel(1);
     } else if (e.key === "Enter" || e.key === " ") {
-      const current = plates[frontIndex];
+      const current = slots[frontIndex];
       if (current) {
         e.preventDefault();
         onSelectPhoto(current);
@@ -253,19 +280,21 @@ export function HeroCylinderCarousel({
     }
   };
 
-  const activePhoto = plates[frontIndex] ?? plates[0];
-
-  if (count === 0) {
+  if (slots.length === 0) {
     return null;
   }
 
+  const activePhoto = slots[frontIndex] ?? slots[0];
+  const uniqueIdx = uniquePool.findIndex((p) => p.id === activePhoto.id);
+  const displayIndex = uniqueIdx >= 0 ? uniqueIdx : 0;
+
   return (
     <section
-      aria-label="Featured photographs in 3D cylindrical archive carousel"
-      className="mx-auto max-w-[1440px] px-4 pt-8 md:px-10 md:pt-10"
+      aria-label="Featured photographs in concave 3D wrap-around archive slider"
+      className="w-full pt-8 md:pt-10"
     >
       {/* Monograph Title Header */}
-      <div className="mb-6 flex flex-col items-center text-center">
+      <div className="mx-auto mb-4 flex max-w-[1440px] flex-col items-center px-4 text-center md:px-10">
         <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#6B6A64] sm:text-[11px]">
           Nikon D3000 · Selected Plates
         </p>
@@ -277,7 +306,7 @@ export function HeroCylinderCarousel({
         </p>
       </div>
 
-      {/* 3D Perspective Stage */}
+      {/* Full-Bleed Concave Inside-Cylinder Perspective Stage */}
       <div
         ref={stageRef}
         role="region"
@@ -296,8 +325,9 @@ export function HeroCylinderCarousel({
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
         style={{
-          perspective: "1400px",
-          height: `${dimensions.cardHeight + 64}px`,
+          perspective: `${dimensions.perspective}px`,
+          perspectiveOrigin: "50% 50%",
+          height: `${dimensions.cardHeight + 84}px`,
         }}
         className="relative flex w-full cursor-grab touch-pan-y select-none items-center justify-center overflow-hidden bg-[#FAF7F0] active:cursor-grabbing focus:outline-none"
       >
@@ -307,15 +337,18 @@ export function HeroCylinderCarousel({
             width: `${dimensions.cardWidth}px`,
             height: `${dimensions.cardHeight}px`,
             transformStyle: "preserve-3d",
-            transform: `translate3d(0, 0, ${-radiusPx}px) rotateY(0deg)`,
+            transform: `translate3d(0, 0, ${zOffsetPx}px) rotateY(0deg)`,
           }}
           className="relative will-change-transform"
         >
-          {plates.map((photo, index) => {
-            const rotateY = index * stepDeg;
+          {slots.map((photo, index) => {
+            const slotAngle = index * STEP_DEG;
             return (
               <button
-                key={photo.id}
+                key={`${photo.id}-${index}`}
+                ref={(el) => {
+                  slotRefs.current[index] = el;
+                }}
                 type="button"
                 tabIndex={-1}
                 onClick={() => {
@@ -327,32 +360,21 @@ export function HeroCylinderCarousel({
                 style={{
                   width: `${dimensions.cardWidth}px`,
                   height: `${dimensions.cardHeight}px`,
-                  transform: `rotateY(${rotateY}deg) translate3d(0, 0, ${radiusPx}px)`,
-                  boxShadow: "0 10px 28px rgba(17, 24, 17, 0.08)",
+                  transform: `rotateY(${slotAngle}deg) translate3d(0, 0, ${-radiusPx}px)`,
+                  backfaceVisibility: "hidden",
+                  backgroundColor: photo.dominantColor,
+                  boxShadow: "0 14px 32px rgba(17, 24, 17, 0.10)",
                 }}
-                className="absolute left-0 top-0 flex cursor-pointer flex-col border border-[#111811] bg-[#FAF7F0] p-2.5 text-left transition-opacity duration-200 focus:outline-none"
+                className="absolute left-0 top-0 cursor-pointer overflow-hidden rounded-2xl focus:outline-none"
               >
-                <div
-                  style={{ backgroundColor: photo.dominantColor }}
-                  className="relative min-h-0 w-full flex-1 overflow-hidden border border-[rgba(17,24,17,0.12)]"
-                >
-                  <img
-                    src={photo.thumbUrl}
-                    alt={photo.title}
-                    loading={index < 6 ? "eager" : "lazy"}
-                    decoding="async"
-                    draggable={false}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2 pt-0.5">
-                  <span className="truncate font-mono text-[10px] tracking-[0.04em] text-[#111811]">
-                    {photo.title}
-                  </span>
-                  <span className="shrink-0 font-mono text-[9px] text-[#6B6A64]">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                </div>
+                <img
+                  src={photo.thumbUrl}
+                  alt={photo.title}
+                  loading={index < 7 ? "eager" : "lazy"}
+                  decoding="async"
+                  draggable={false}
+                  className="h-full w-full object-cover"
+                />
               </button>
             );
           })}
@@ -360,38 +382,38 @@ export function HeroCylinderCarousel({
       </div>
 
       {/* Archival Plate Telemetry & Stepper Strip */}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-y border-[rgba(17,24,17,0.12)] py-3 font-mono text-[11px] tracking-[0.04em] text-[#6B6A64]">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="shrink-0 text-[#111811]">
-            {String(frontIndex + 1).padStart(2, "0")} /{" "}
-            {String(count).padStart(2, "0")}
-          </span>
-          {activePhoto && (
+      <div className="mx-auto mt-1 max-w-[1440px] px-4 md:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[rgba(17,24,17,0.12)] py-3 font-mono text-[11px] tracking-[0.04em] text-[#6B6A64]">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="shrink-0 text-[#111811]">
+              {String(displayIndex + 1).padStart(2, "0")} /{" "}
+              {String(uniquePool.length).padStart(2, "0")}
+            </span>
             <span className="truncate">
               {activePhoto.title} · {activePhoto.exif.focalLength} ·{" "}
               {activePhoto.exif.aperture} · {activePhoto.exif.shutter} · ISO{" "}
               {activePhoto.exif.iso}
             </span>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => stepCarousel(-1)}
-            aria-label="Previous featured plate"
-            className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
-          >
-            ←
-          </button>
-          <button
-            type="button"
-            onClick={() => stepCarousel(1)}
-            aria-label="Next featured plate"
-            className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
-          >
-            →
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => stepCarousel(-1)}
+              aria-label="Previous featured plate"
+              className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              onClick={() => stepCarousel(1)}
+              aria-label="Next featured plate"
+              className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
+            >
+              →
+            </button>
+          </div>
         </div>
       </div>
     </section>
