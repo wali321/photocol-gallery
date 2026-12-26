@@ -328,42 +328,6 @@ export function PinchZoomLightbox({
     };
   }, [photo]);
 
-  // Keyboard shortcuts (ignored when typing inside PIN input)
-  useEffect(() => {
-    if (!photo) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
-        if (e.key === "Escape") {
-          setShowPinPrompt(false);
-          setPendingAction(null);
-        }
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        goPrev();
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        goNext();
-      } else if (e.key === "0") {
-        e.preventDefault();
-        resetZoom(false);
-      } else if (e.key === "i" || e.key === "I") {
-        e.preventDefault();
-        setShowExifDrawer((v) => !v);
-      } else if (e.key === "d" || e.key === "D") {
-        e.preventDefault();
-        setDarkroom((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [photo, onClose, goPrev, goNext, resetZoom]);
-
   const executeToggleFeatured = async (pinToUse: string) => {
     if (!photo || !onToggleFeatured || actionBusy) return;
     setActionBusy(true);
@@ -520,6 +484,99 @@ export function PinchZoomLightbox({
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
   }, [photo, scale, zoomAtPoint]);
+
+  // Keyboard & TV remote controls: Esc/Backspace close, arrows nav/pan, +/- zoom, 0 reset, I EXIF, D darkroom
+  useEffect(() => {
+    if (!photo) return;
+    const PAN_STEP_PX = 140;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        if (e.key === "Escape") {
+          setShowPinPrompt(false);
+          setPendingAction(null);
+        }
+        return;
+      }
+
+      if (e.key === "Escape" || e.key === "Backspace") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      const curScale = scale.get();
+      if (curScale > 1.02) {
+        if (
+          e.key === "ArrowLeft" ||
+          e.key === "ArrowRight" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown"
+        ) {
+          e.preventDefault();
+          const { viewportW, viewportH, renderedW, renderedH } = getGeometry();
+          const dx =
+            e.key === "ArrowLeft"
+              ? PAN_STEP_PX
+              : e.key === "ArrowRight"
+              ? -PAN_STEP_PX
+              : 0;
+          const dy =
+            e.key === "ArrowUp"
+              ? PAN_STEP_PX
+              : e.key === "ArrowDown"
+              ? -PAN_STEP_PX
+              : 0;
+          const clamped = clampPan(
+            x.get() + dx,
+            y.get() + dy,
+            curScale,
+            renderedW,
+            renderedH,
+            viewportW,
+            viewportH
+          );
+          animate(x, clamped.x, SPRING_OPTIONS);
+          animate(y, clamped.y, SPRING_OPTIONS);
+          return;
+        }
+      } else {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          goPrev();
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          goNext();
+          return;
+        }
+      }
+
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        const { centerX, centerY } = getGeometry();
+        zoomAtPoint(clamp(curScale + 0.5, MIN_SCALE, MAX_SCALE), centerX, centerY, true);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        const { centerX, centerY } = getGeometry();
+        zoomAtPoint(clamp(curScale - 0.5, MIN_SCALE, MAX_SCALE), centerX, centerY, true);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        resetZoom(false);
+      } else if (e.key === "i" || e.key === "I") {
+        e.preventDefault();
+        setShowExifDrawer((v) => !v);
+      } else if (e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        setDarkroom((v) => !v);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [photo, onClose, goPrev, goNext, resetZoom, getGeometry, scale, x, y, zoomAtPoint]);
 
   const handleDoubleTap = (clientX: number, clientY: number) => {
     if (scale.get() > 1.15) {
@@ -744,9 +801,9 @@ export function PinchZoomLightbox({
         >
           {/* Top Minimal Bar */}
           <header
-            className={`relative z-20 flex items-center justify-between border-b px-4 py-3 md:px-8 ${divider}`}
+            className={`relative z-20 flex items-center justify-between gap-2 border-b px-3 pb-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] sm:px-5 md:px-8 tv:px-12 ${divider}`}
           >
-            <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.12em]">
+            <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.12em] sm:text-[11px] tv:text-xs">
               <span>
                 {currentIndex >= 0
                   ? `${String(currentIndex + 1).padStart(2, "0")} / ${String(
@@ -759,25 +816,26 @@ export function PinchZoomLightbox({
               </span>
             </div>
 
-            <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.1em]">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] sm:gap-2.5 sm:text-[11px] tv:gap-3 tv:text-xs">
               <button
                 type="button"
                 onClick={() => setDarkroom((v) => !v)}
-                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+                className={`min-h-[38px] cursor-pointer border px-2.5 py-1 transition-colors sm:min-h-[34px] ${divider} hover:opacity-80`}
               >
-                {darkroom ? "Paper [D]" : "Darkroom [D]"}
+                {darkroom ? "Paper" : "Dark"}
+                <span className="hidden sm:inline"> [D]</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowExifDrawer((v) => !v)}
-                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+                className={`min-h-[38px] cursor-pointer border px-2.5 py-1 transition-colors sm:min-h-[34px] ${divider} hover:opacity-80`}
               >
-                EXIF [I]
+                EXIF<span className="hidden sm:inline"> [I]</span>
               </button>
               <button
                 type="button"
                 onClick={() => resetZoom(false)}
-                className={`hidden cursor-pointer border px-2.5 py-1 sm:inline-block ${divider} hover:opacity-80`}
+                className={`hidden min-h-[34px] cursor-pointer border px-2.5 py-1 sm:inline-block ${divider} hover:opacity-80`}
               >
                 1:1 [0]
               </button>
@@ -785,9 +843,9 @@ export function PinchZoomLightbox({
                 type="button"
                 onClick={onClose}
                 aria-label="Close viewer"
-                className={`cursor-pointer border px-2.5 py-1 transition-colors ${divider} hover:opacity-80`}
+                className={`min-h-[38px] cursor-pointer border px-2.5 py-1 transition-colors sm:min-h-[34px] ${divider} hover:opacity-80`}
               >
-                Close [Esc]
+                Close<span className="hidden sm:inline"> [Esc]</span>
               </button>
             </div>
           </header>
@@ -804,7 +862,7 @@ export function PinchZoomLightbox({
               isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"
             }`}
           >
-            {/* Previous / Next Controls */}
+            {/* Previous / Next Controls (touch & TV friendly) */}
             {hasPrev && !isZoomed && (
               <button
                 type="button"
@@ -812,8 +870,9 @@ export function PinchZoomLightbox({
                   e.stopPropagation();
                   goPrev();
                 }}
+                onPointerDown={(e) => e.stopPropagation()}
                 aria-label="Previous plate"
-                className={`absolute left-3 z-20 hidden cursor-pointer border px-3 py-2 font-mono text-xs backdrop-blur-xs md:block ${divider} ${
+                className={`absolute left-2 z-20 flex min-h-[42px] min-w-[42px] cursor-pointer items-center justify-center border font-mono text-sm backdrop-blur-xs sm:left-4 md:min-h-[44px] md:min-w-[44px] tv:left-8 tv:px-5 tv:py-4 tv:text-lg ${divider} ${
                   darkroom ? "bg-[#0E110E]/75" : "bg-[#FAF7F0]/80"
                 }`}
               >
@@ -827,8 +886,9 @@ export function PinchZoomLightbox({
                   e.stopPropagation();
                   goNext();
                 }}
+                onPointerDown={(e) => e.stopPropagation()}
                 aria-label="Next plate"
-                className={`absolute right-3 z-20 hidden cursor-pointer border px-3 py-2 font-mono text-xs backdrop-blur-xs md:block ${divider} ${
+                className={`absolute right-2 z-20 flex min-h-[42px] min-w-[42px] cursor-pointer items-center justify-center border font-mono text-sm backdrop-blur-xs sm:right-4 md:min-h-[44px] md:min-w-[44px] tv:right-8 tv:px-5 tv:py-4 tv:text-lg ${divider} ${
                   darkroom ? "bg-[#0E110E]/75" : "bg-[#FAF7F0]/80"
                 }`}
               >
@@ -876,7 +936,7 @@ export function PinchZoomLightbox({
                   imageRendering: "auto",
                   backfaceVisibility: "visible",
                 }}
-                className="max-h-[calc(100vh-150px)] max-w-[92vw] object-contain"
+                className="max-h-[calc(100dvh-200px)] max-w-[94vw] object-contain sm:max-h-[calc(100dvh-160px)] tv:max-h-[calc(100dvh-180px)]"
               />
             </motion.div>
 
@@ -889,18 +949,18 @@ export function PinchZoomLightbox({
                   exit={{ opacity: 0, x: 24 }}
                   transition={{ duration: 0.2, ease: "easeOut" }}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className={`absolute right-4 top-4 z-30 w-72 border p-5 backdrop-blur-sm ${divider} ${
+                  className={`absolute left-3 right-3 top-3 z-30 max-h-[calc(100%-1.5rem)] overflow-y-auto border p-4 backdrop-blur-sm sm:left-auto sm:right-4 sm:top-4 sm:w-80 sm:p-5 tv:w-96 ${divider} ${
                     darkroom ? "bg-[#0E110E]/92" : "bg-[#FAF7F0]/95"
                   }`}
                 >
                   <p className={`font-mono text-[10px] uppercase tracking-[0.18em] ${inkMuted}`}>
                     Plate Telemetry
                   </p>
-                  <h2 className="mt-1.5 text-base font-medium tracking-[-0.01em]">
+                  <h2 className="mt-1.5 text-base font-medium tracking-[-0.01em] tv:text-lg">
                     {photo.title}
                   </h2>
 
-                  <dl className="mt-4 space-y-2.5 font-mono text-[11px]">
+                  <dl className="mt-4 space-y-2.5 font-mono text-[11px] tv:text-xs">
                     <div className="flex justify-between gap-2">
                       <dt className={inkMuted}>Camera</dt>
                       <dd className="text-right">{photo.exif.camera}</dd>
@@ -943,25 +1003,25 @@ export function PinchZoomLightbox({
 
           {/* Whisper-Quiet Bottom Telemetry Bar */}
           <footer
-            className={`relative z-20 flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 md:px-8 ${divider}`}
+            className={`relative z-20 flex flex-col gap-2.5 border-t px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-8 md:py-3 tv:px-12 ${divider}`}
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium tracking-[-0.01em]">
+              <p className="truncate text-sm font-medium tracking-[-0.01em] tv:text-base">
                 {photo.title}
               </p>
-              <p className={`truncate font-mono text-[11px] ${inkMuted}`}>
+              <p className={`truncate font-mono text-[10px] sm:text-[11px] tv:text-xs ${inkMuted}`}>
                 {photo.exif.camera} · {photo.exif.lens}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-              <span className={inkMuted}>
+            <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto font-mono text-[10px] sm:flex-wrap sm:gap-2.5 sm:overflow-visible sm:text-[11px] tv:gap-3 tv:text-xs">
+              <span className={`shrink-0 ${inkMuted}`}>
                 {photo.exif.aperture} · {photo.exif.shutter} · ISO{" "}
                 {photo.exif.iso} · {photo.exif.focalLength}
               </span>
 
               <span
-                className={`border px-2 py-0.5 uppercase tracking-[0.08em] ${divider} ${
+                className={`shrink-0 border px-2 py-1 uppercase tracking-[0.08em] ${divider} ${
                   resolutionState === "full" ? inkPrimary : inkMuted
                 }`}
               >
@@ -975,7 +1035,7 @@ export function PinchZoomLightbox({
                   : ""}
               </span>
 
-              <span className={`border px-2 py-0.5 ${divider}`}>
+              <span className={`shrink-0 border px-2 py-1 ${divider}`}>
                 {zoomLabel}
               </span>
 
@@ -984,9 +1044,9 @@ export function PinchZoomLightbox({
                   type="button"
                   disabled={actionBusy}
                   onClick={handleFeatureClick}
-                  className={`cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors ${divider} hover:opacity-80 disabled:opacity-45`}
+                  className={`min-h-[36px] shrink-0 cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors sm:min-h-[32px] ${divider} hover:opacity-80 disabled:opacity-45`}
                 >
-                  {photo.featured ? "In Orbit ✓" : "Feature Orbit"}
+                  {photo.featured ? "Featured ✓" : "Feature"}
                 </button>
               )}
 
@@ -995,7 +1055,7 @@ export function PinchZoomLightbox({
                   type="button"
                   disabled={actionBusy}
                   onClick={handleDeleteClick}
-                  className={`cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors ${
+                  className={`min-h-[36px] shrink-0 cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors sm:min-h-[32px] ${
                     confirmDelete
                       ? "border-[#8B2E2E] text-[#8B2E2E]"
                       : divider
@@ -1008,7 +1068,7 @@ export function PinchZoomLightbox({
               {showPinPrompt && (
                 <form
                   onSubmit={handlePinSubmit}
-                  className="flex items-center gap-1.5"
+                  className="flex shrink-0 items-center gap-1.5"
                 >
                   <input
                     type="password"
@@ -1022,7 +1082,7 @@ export function PinchZoomLightbox({
                   <button
                     type="submit"
                     disabled={actionBusy}
-                    className={`cursor-pointer border px-2 py-1 uppercase tracking-[0.08em] ${divider}`}
+                    className={`min-h-[34px] cursor-pointer border px-2 py-1 uppercase tracking-[0.08em] ${divider}`}
                   >
                     OK
                   </button>
@@ -1030,7 +1090,7 @@ export function PinchZoomLightbox({
               )}
 
               {actionError && (
-                <span className="text-[10px] text-[#8B2E2E]">
+                <span className="shrink-0 text-[10px] text-[#8B2E2E]">
                   {actionError}
                 </span>
               )}
@@ -1039,14 +1099,14 @@ export function PinchZoomLightbox({
                 <a
                   href={getResolvedOriginalUrl(photo)}
                   download={photo.originalFilename || true}
-                  className={`border px-3 py-1 uppercase tracking-[0.1em] transition-colors ${divider} hover:opacity-80`}
+                  className={`inline-flex min-h-[36px] shrink-0 items-center border px-3 py-1 uppercase tracking-[0.1em] transition-colors sm:min-h-[32px] ${divider} hover:opacity-80`}
                 >
                   Download Master
                 </a>
               ) : (
                 <span
                   aria-disabled="true"
-                  className={`border px-3 py-1 uppercase tracking-[0.08em] opacity-65 ${divider} ${inkMuted}`}
+                  className={`shrink-0 border px-3 py-1 uppercase tracking-[0.08em] opacity-65 ${divider} ${inkMuted}`}
                 >
                   Vault Offline (Preview Only)
                 </span>

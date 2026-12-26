@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "@fontsource/space-grotesk/400.css";
 import "@fontsource/space-grotesk/500.css";
 import "@fontsource/space-grotesk/600.css";
@@ -11,6 +11,12 @@ export const metadata: Metadata = {
   title: "LIGHT & GRAIN — Personal DSLR Photographic Archive",
   description:
     "Matte editorial photography monograph and Nikon D3000 archive served locally on Raspberry Pi 4.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 const THEME_INIT_SCRIPT = `(() => {
@@ -33,7 +39,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[var(--bg-paper)] text-[var(--ink-primary)] antialiased">
+      <body className="min-h-screen overflow-x-clip bg-[var(--bg-paper)] text-[var(--ink-primary)] antialiased">
         <div
           aria-hidden="true"
           className="paper-grain pointer-events-none fixed inset-0 z-0"

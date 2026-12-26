@@ -56,6 +56,7 @@ export function PortfolioShell({
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -68,6 +69,24 @@ export function PortfolioShell({
     const current =
       document.documentElement.dataset.theme === "dark" ? "dark" : "light";
     setTheme(current);
+  }, []);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    } else {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -186,7 +205,7 @@ export function PortfolioShell({
     };
   }, [forcedMock]);
 
-  // Global keyboard shortcuts: 'T' Darkroom, 'U' Upload, 'S' Select Mode, Ctrl/Cmd+A & Escape in Selection Mode
+  // Global keyboard shortcuts: 'T' Darkroom, 'U' Upload, 'S' Select Mode, 'F' Fullscreen, Ctrl/Cmd+A & Escape in Selection Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -226,6 +245,12 @@ export function PortfolioShell({
         return;
       }
 
+      if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
       if (selectedPhoto || uploadOpen) return;
 
       if (e.key === "u" || e.key === "U") {
@@ -244,6 +269,7 @@ export function PortfolioShell({
     selectionMode,
     selectedIds.size,
     toggleTheme,
+    toggleFullscreen,
     toggleSelectionMode,
     clearSelection,
     selectAllVisible,
@@ -412,14 +438,14 @@ export function PortfolioShell({
       <ScrollProgressBar />
 
       {/* Sticky Editorial Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-paper-translucent)] backdrop-blur-xs">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3.5 md:px-10">
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xs font-medium tracking-[0.16em] text-[var(--ink-primary)]">
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-paper-translucent)] pt-[env(safe-area-inset-top)] backdrop-blur-xs">
+        <div className="archival-container flex min-h-[var(--header-height)] items-center justify-between gap-2 py-2 sm:gap-4 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-3 lg:gap-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-xs font-medium tracking-[0.14em] text-[var(--ink-primary)] sm:tracking-[0.16em] tv:text-sm">
                 MONOGRAPH 01
               </span>
-              <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] sm:inline">
+              <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] md:inline tv:text-xs">
                 / NIKON D3000
               </span>
             </div>
@@ -435,7 +461,7 @@ export function PortfolioShell({
                     key={alb}
                     type="button"
                     onClick={() => handleQuickAlbumSelect(alb)}
-                    className={`cursor-pointer px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors ${
+                    className={`cursor-pointer px-2 py-1 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors tv:px-2.5 tv:text-xs ${
                       selected
                         ? "bg-[var(--ink-primary)] text-[var(--bg-paper)]"
                         : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
@@ -448,25 +474,40 @@ export function PortfolioShell({
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)] sm:gap-2.5 tv:gap-3 tv:text-xs">
             <span aria-live="polite" className="hidden xl:inline">
               {statusText}
             </span>
-            <span className="hidden sm:inline">{health.total_photos} PLATES</span>
+            <span className="hidden md:inline">{health.total_photos} PLATES</span>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              className="hidden min-h-[34px] cursor-pointer items-center border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] md:inline-flex"
+            >
+              {isFullscreen ? "Exit" : "Fullscreen"}
+              <span className="hidden lg:inline"> [F]</span>
+            </button>
             <button
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle Darkroom Mode"
-              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+              className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px]"
             >
-              {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
+              <span className="sm:hidden">
+                {theme === "dark" ? "Light" : "Dark"}
+              </span>
+              <span className="hidden sm:inline">
+                {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
-              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+              className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px]"
             >
-              Upload [U]
+              Upload
+              <span className="hidden sm:inline"> [U]</span>
             </button>
           </div>
         </div>
@@ -478,7 +519,7 @@ export function PortfolioShell({
           vaultOnline={health.vault_online}
         />
 
-        <div className="pt-10 md:pt-14">
+        <div className="pt-8 sm:pt-10 md:pt-14">
           <InteractiveGallery
             photos={photos}
             albums={albums}
@@ -499,7 +540,7 @@ export function PortfolioShell({
         </div>
       </main>
 
-      <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 border-t border-[var(--border-hairline)] px-4 py-6 font-mono text-[11px] tracking-[0.04em] text-[var(--ink-muted)] md:px-10">
+      <footer className="archival-container flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] font-mono text-[10px] tracking-[0.04em] text-[var(--ink-muted)] sm:text-[11px] tv:text-xs">
         <span>LIGHT &amp; GRAIN · PERSONAL DSLR ARCHIVE</span>
         <span>LOCAL VAULT · RASPBERRY PI 4 NODE</span>
       </footer>

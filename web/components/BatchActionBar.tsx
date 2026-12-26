@@ -149,7 +149,7 @@ export function BatchActionBar({
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3 md:bottom-6 md:px-6">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:bottom-6 md:px-6">
           <motion.aside
             role="region"
             aria-label="Batch selection actions"
@@ -157,19 +157,19 @@ export function BatchActionBar({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 28 }}
             transition={{ duration: 0.32, ease: DOCK_EASE }}
-            className="pointer-events-auto w-full max-w-[1160px] border border-[var(--ink-primary)] bg-[var(--bg-paper-translucent)] px-4 py-3 text-[var(--ink-primary)] backdrop-blur-sm"
+            className="pointer-events-auto max-h-[44dvh] w-full max-w-[1160px] overflow-y-auto border border-[var(--ink-primary)] bg-[var(--bg-paper-translucent)] px-3.5 py-3 text-[var(--ink-primary)] backdrop-blur-sm sm:px-4 tv:max-w-[1440px]"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.12em]">
+            <div className="flex flex-col gap-2.5 font-mono text-[10px] uppercase tracking-[0.12em] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 tv:text-xs">
               {/* Left: Selection Counter & Quick Controls */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="bg-[var(--ink-primary)] px-2 py-1 text-[var(--bg-paper)]">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <span className="inline-flex min-h-[36px] items-center bg-[var(--ink-primary)] px-2.5 py-1 text-[var(--bg-paper)] sm:min-h-[32px]">
                   {selectedCount} SELECTED
                 </span>
                 <button
                   type="button"
                   disabled={Boolean(busyAction) || selectedCount >= totalVisible}
                   onClick={onSelectAll}
-                  className="cursor-pointer border border-[var(--border-hairline)] px-2 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40"
+                  className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
                 >
                   Select All ({totalVisible})
                 </button>
@@ -177,9 +177,9 @@ export function BatchActionBar({
                   type="button"
                   disabled={Boolean(busyAction)}
                   onClick={onClearSelection}
-                  className="cursor-pointer border border-[var(--border-hairline)] px-2 py-1 text-[var(--ink-muted)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                  className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-muted)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
                 >
-                  Clear [ESC]
+                  Clear<span className="hidden sm:inline"> [ESC]</span>
                 </button>
               </div>
 
@@ -188,13 +188,13 @@ export function BatchActionBar({
                 {!isMockMode && (
                   <>
                     {/* Move to Album */}
-                    <div className="flex items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
+                    <div className="flex min-h-[36px] items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5 sm:min-h-[32px]">
                       <select
                         aria-label="Target album"
                         value={targetAlbum}
                         disabled={Boolean(busyAction)}
                         onChange={(e) => setTargetAlbum(e.target.value)}
-                        className="bg-transparent px-2 py-1 text-[10px] uppercase text-[var(--ink-primary)] focus:outline-none"
+                        className="bg-transparent px-2 py-1 text-[10px] uppercase text-[var(--ink-primary)] focus:outline-none tv:text-xs"
                       >
                         {albumOptions.map((alb) => (
                           <option
@@ -220,7 +220,7 @@ export function BatchActionBar({
                           disabled={Boolean(busyAction)}
                           onChange={(e) => setCustomAlbum(e.target.value)}
                           placeholder="Album name"
-                          className="w-28 border-l border-[var(--border-hairline)] bg-transparent px-2 py-1 text-[10px] normal-case text-[var(--ink-primary)] focus:outline-none"
+                          className="w-28 border-l border-[var(--border-hairline)] bg-transparent px-2 py-1 text-[10px] normal-case text-[var(--ink-primary)] focus:outline-none tv:text-xs"
                         />
                       )}
 
@@ -230,7 +230,7 @@ export function BatchActionBar({
                         onClick={() =>
                           triggerWithPin({ type: "move", album: resolvedAlbum })
                         }
-                        className="cursor-pointer border-l border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--ink-primary)] hover:text-[var(--bg-paper)] disabled:opacity-40"
+                        className="min-h-[30px] cursor-pointer border-l border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--ink-primary)] hover:text-[var(--bg-paper)] disabled:opacity-40"
                       >
                         {busyAction === "move" ? "Moving…" : "Move"}
                       </button>
@@ -243,7 +243,7 @@ export function BatchActionBar({
                       onClick={() =>
                         triggerWithPin({ type: "feature", featured: true })
                       }
-                      className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40"
+                      className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
                     >
                       Feature
                     </button>
@@ -253,7 +253,7 @@ export function BatchActionBar({
                       onClick={() =>
                         triggerWithPin({ type: "feature", featured: false })
                       }
-                      className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40"
+                      className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
                     >
                       Unfeature
                     </button>
@@ -266,7 +266,7 @@ export function BatchActionBar({
                     type="button"
                     disabled={Boolean(busyAction)}
                     onClick={() => void handleDownloadClick()}
-                    className="cursor-pointer border border-[var(--ink-primary)] bg-[var(--ink-primary)] px-3 py-1 text-[var(--bg-paper)] transition-opacity hover:opacity-90 disabled:opacity-45"
+                    className="min-h-[36px] cursor-pointer border border-[var(--ink-primary)] bg-[var(--ink-primary)] px-3 py-1 text-[var(--bg-paper)] transition-opacity hover:opacity-90 disabled:opacity-45 sm:min-h-[32px]"
                   >
                     {busyAction === "download"
                       ? "Streaming ZIP…"
@@ -289,7 +289,7 @@ export function BatchActionBar({
                         ? "var(--accent-safelight)"
                         : "transparent",
                     }}
-                    className="cursor-pointer border px-2.5 py-1 transition-colors disabled:opacity-45"
+                    className="min-h-[36px] cursor-pointer border px-2.5 py-1 transition-colors disabled:opacity-45 sm:min-h-[32px]"
                   >
                     {busyAction === "delete"
                       ? "Deleting…"

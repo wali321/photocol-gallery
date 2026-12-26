@@ -5,6 +5,9 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-serif: Georgia, "Times New Roman", serif;
 
+  --breakpoint-tv: 120rem;
+  --breakpoint-uhd: 160rem;
+
   --color-paper: var(--bg-paper);
   --color-ink: var(--ink-primary);
   --color-stone: var(--ink-muted);
@@ -13,6 +16,7 @@
 
 :root {
   color-scheme: light;
+  --header-height: 3.5rem;
   --bg-paper: #faf7f0;
   --bg-elevated: #f2efe6;
   --bg-paper-translucent: rgba(250, 247, 240, 0.94);
@@ -33,6 +37,23 @@ html[data-theme="dark"] {
   --accent-safelight: #d94c4c;
 }
 
+/* 10-foot Smart TV / 4K UHD fluid root scaling */
+@media (min-width: 1920px) {
+  :root {
+    --header-height: 4.25rem;
+  }
+
+  html {
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 2560px) {
+  html {
+    font-size: 21px;
+  }
+}
+
 html,
 body {
   background-color: var(--bg-paper);
@@ -44,6 +65,49 @@ body {
   transition: background-color 220ms ease, color 220ms ease;
 }
 
+/* Responsive editorial container with mobile safe-area and TV overscan margins */
+.archival-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1440px;
+  padding-inline: max(1rem, env(safe-area-inset-left))
+    max(1rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+  .archival-container {
+    padding-inline: max(1.5rem, env(safe-area-inset-left))
+      max(1.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 768px) {
+  .archival-container {
+    padding-inline: max(2.5rem, env(safe-area-inset-left))
+      max(2.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 1920px) {
+  .archival-container {
+    max-width: 2160px;
+    padding-inline: 4rem;
+  }
+}
+
+@media (min-width: 2560px) {
+  .archival-container {
+    max-width: 2600px;
+    padding-inline: 5.5rem;
+  }
+}
+
+/* High-contrast focus ring for TV remote D-pad and keyboard navigation */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 3px;
+}
+
 ::selection {
   background-color: var(--ink-primary);
   color: var(--bg-paper);
@@ -52,6 +116,16 @@ body {
 /* Subtle matte cotton-paper texture overlay (non-interactive) */
 .paper-grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
+}
+
+/* Hide scrollbars on horizontal swipeable mobile filter strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Minimal archival scrollbar for horizontal filmstrip */

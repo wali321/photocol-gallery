@@ -19,7 +19,7 @@ function DarkroomSealBadge() {
     <svg
       viewBox="0 0 120 120"
       aria-hidden="true"
-      className="h-20 w-20 text-[var(--ink-primary)] sm:h-24 sm:w-24 lg:h-28 lg:w-28"
+      className="h-16 w-16 text-[var(--ink-primary)] sm:h-20 sm:w-20 md:h-24 md:w-24 lg:h-28 lg:w-28 tv:h-32 tv:w-32"
     >
       <defs>
         <path
@@ -128,13 +128,13 @@ export function EditorialHero({
     <section
       ref={sectionRef}
       aria-label="Nikon D3000 Scroll-Scrubbed Camera Showcase"
-      className="relative h-[185vh] w-full border-b border-[var(--border-hairline)] bg-[var(--bg-paper)] md:h-[225vh]"
+      className="relative h-[165dvh] w-full border-b border-[var(--border-hairline)] bg-[var(--bg-paper)] sm:h-[185dvh] md:h-[220dvh]"
     >
-      <div className="sticky top-14 flex h-[calc(100vh-3.5rem)] w-full flex-col justify-between overflow-hidden">
+      <div className="sticky top-[var(--header-height)] flex h-[calc(100dvh-var(--header-height))] w-full flex-col justify-between overflow-hidden">
         {/* Continuous 3-Column Architectural Hairline Grid */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 mx-auto hidden max-w-[1440px] grid-cols-12 px-4 md:grid md:px-10"
+          className="archival-container pointer-events-none absolute inset-0 hidden grid-cols-12 md:grid"
         >
           <div className="col-span-4 border-r border-[var(--border-hairline)]" />
           <div className="col-span-4 border-r border-[var(--border-hairline)]" />
@@ -149,26 +149,36 @@ export function EditorialHero({
             opacity: topOpacity,
             pointerEvents: topPointerEvents,
           }}
-          className="relative z-20 mx-auto grid w-full max-w-[1440px] grid-cols-1 border-b border-[var(--border-hairline)] will-change-transform md:grid-cols-12"
+          className="archival-container relative z-20 grid grid-cols-1 border-b border-[var(--border-hairline)] will-change-transform sm:grid-cols-2 md:grid-cols-12"
         >
-          {/* Left Column: Serif Headline + Jump Link */}
-          <div className="flex flex-col justify-between border-b border-[var(--border-hairline)] px-4 py-6 sm:py-8 md:col-span-4 md:border-b-0 md:px-10 md:py-10">
+          {/* Left Column: Serif Headline + Mobile Stat + Jump Link */}
+          <div className="flex flex-col justify-between border-b border-[var(--border-hairline)] py-5 pr-0 sm:col-span-1 sm:border-b-0 sm:border-r sm:py-7 sm:pr-6 md:col-span-4 md:py-10 md:pr-8 tv:py-12">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--ink-muted)]">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--ink-muted)] tv:text-xs">
                 Monograph No. 01 · DX Format
               </p>
-              <h1 className="mt-3 font-serif text-3xl font-normal leading-[1.04] tracking-[-0.02em] text-[var(--ink-primary)] sm:text-4xl lg:text-[50px]">
+              <h1 className="mt-2.5 font-serif text-[clamp(1.85rem,5.5vw,3.4rem)] font-normal leading-[1.04] tracking-[-0.02em] text-[var(--ink-primary)] tv:text-6xl uhd:text-7xl">
                 Light, Grain &amp;
                 <br />
                 Optical Glass
               </h1>
+
+              {/* Compact Vault Stat shown on mobile and small tablets */}
+              <div className="mt-3 flex items-baseline gap-2 md:hidden">
+                <span className="text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                  {totalPhotos}+
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                  Archived Plates · {vaultOnline ? "Online" : "Standby"}
+                </span>
+              </div>
             </div>
 
-            <div className="mt-5 md:mt-8">
+            <div className="mt-4 sm:mt-6 md:mt-8">
               <a
                 href="#archive-gallery"
                 onClick={handleJumpToGallery}
-                className="inline-block font-mono text-xs uppercase tracking-[0.14em] text-[var(--ink-primary)] underline decoration-[var(--border-hairline)] underline-offset-4 transition-opacity hover:opacity-70"
+                className="inline-flex min-h-[38px] items-center font-mono text-xs uppercase tracking-[0.14em] text-[var(--ink-primary)] underline decoration-[var(--border-hairline)] underline-offset-4 transition-opacity hover:opacity-70 tv:text-sm"
               >
                 [Our Gallery]
               </a>
@@ -176,14 +186,14 @@ export function EditorialHero({
           </div>
 
           {/* Center Column: Tilted Layered Square Paper Card + Seal Badge */}
-          <div className="relative flex items-center justify-center border-b border-[var(--border-hairline)] px-6 py-6 sm:py-8 md:col-span-4 md:border-b-0 md:px-8 md:py-10">
-            <div className="relative w-full max-w-[170px] sm:max-w-[205px] lg:max-w-[225px]">
+          <div className="relative flex items-center justify-center py-5 sm:col-span-1 sm:py-7 md:col-span-4 md:px-6 md:py-10 tv:py-12 [@media(max-height:500px)]:hidden">
+            <div className="relative w-full max-w-[132px] sm:max-w-[175px] md:max-w-[205px] lg:max-w-[230px] tv:max-w-[290px] uhd:max-w-[330px]">
               <motion.div
                 aria-hidden="true"
                 style={{ rotate: cardRotate }}
                 className="absolute inset-0 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] will-change-transform"
               />
-              <div className="relative rotate-0 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2">
+              <div className="relative rotate-0 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 sm:p-2 tv:p-3">
                 <div className="aspect-square w-full overflow-hidden border border-[var(--border-hairline)] bg-[#F2EFE6]">
                   <img
                     src="/images/nikon-d3000-card.png"
@@ -193,35 +203,35 @@ export function EditorialHero({
                     className="h-full w-full object-cover"
                   />
                 </div>
-                <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                <div className="mt-1.5 flex items-center justify-between font-mono text-[8px] uppercase tracking-[0.12em] text-[var(--ink-muted)] sm:text-[9px] tv:text-[10px]">
                   <span>DX 18-55MM VR</span>
                   <span>PLATE 00</span>
                 </div>
               </div>
 
-              <div className="pointer-events-none absolute -bottom-5 -right-5 z-10">
+              <div className="pointer-events-none absolute -bottom-4 -right-4 z-10 sm:-bottom-5 sm:-right-5">
                 <DarkroomSealBadge />
               </div>
             </div>
           </div>
 
           {/* Right Column: Dynamic Vault Counter & Telemetry Copy */}
-          <div className="hidden flex-col justify-between px-4 py-6 sm:flex md:col-span-4 md:px-10 md:py-10">
+          <div className="hidden flex-col justify-between py-10 pl-8 md:col-span-4 md:flex tv:py-12 tv:pl-12">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--ink-muted)]">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--ink-muted)] tv:text-xs">
                 Vault Telemetry
               </p>
               <div className="mt-2.5 flex items-baseline gap-3">
-                <span className="text-3xl font-semibold tracking-[-0.03em] text-[var(--ink-primary)] sm:text-4xl lg:text-5xl">
+                <span className="text-4xl font-semibold tracking-[-0.03em] text-[var(--ink-primary)] lg:text-5xl tv:text-6xl">
                   {totalPhotos}+
                 </span>
-                <span className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                <span className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--ink-muted)] tv:text-sm">
                   Archived Plates
                 </span>
               </div>
             </div>
 
-            <p className="mt-4 max-w-sm text-xs leading-relaxed text-[var(--ink-muted)] lg:text-sm">
+            <p className="mt-4 max-w-sm text-xs leading-relaxed text-[var(--ink-muted)] lg:text-sm tv:max-w-md tv:text-base">
               Every frame in this monograph is captured on a 10.2 MP Nikon D3000
               CCD sensor, ingested as raw negatives and full-resolution JPEGs
               into the local Raspberry Pi 4 vault (
@@ -243,7 +253,7 @@ export function EditorialHero({
             }}
             className="pointer-events-none absolute inset-0 flex select-none items-center justify-center overflow-hidden will-change-transform"
           >
-            <p className="whitespace-nowrap text-[14.2vw] font-bold uppercase leading-[0.86] tracking-[-0.055em] text-[var(--ink-primary)] xl:text-[188px]">
+            <p className="whitespace-nowrap text-[14vw] font-bold uppercase leading-[0.86] tracking-[-0.055em] text-[var(--ink-primary)] xl:text-[188px] tv:text-[250px] uhd:text-[310px]">
               NIKON D3000
             </p>
           </motion.div>
@@ -265,22 +275,22 @@ export function EditorialHero({
               style={{
                 filter: "drop-shadow(0 30px 44px rgba(0, 0, 0, 0.32))",
               }}
-              className="h-auto max-h-[54vh] w-[270px] max-w-[78vw] object-contain sm:w-[390px] lg:w-[480px]"
+              className="h-auto max-h-[48dvh] w-[230px] max-w-[82vw] object-contain sm:w-[320px] md:max-h-[54dvh] md:w-[390px] lg:w-[480px] tv:max-h-[58dvh] tv:w-[620px] uhd:w-[740px]"
             />
           </motion.div>
         </div>
 
         {/* Bottom Edge Spec Bar & Scrub Progress Indicator */}
-        <div className="relative z-20 mx-auto w-full max-w-[1440px] px-4 md:px-10">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-4 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--ink-muted)] sm:text-[11px]">
-            <span>10.2 MP CCD SENSOR · F-MOUNT</span>
+        <div className="archival-container relative z-20 pb-[env(safe-area-inset-bottom)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3 font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--ink-muted)] sm:gap-3 sm:py-4 sm:text-[10px] md:text-[11px] tv:text-xs">
+            <span>10.2 MP CCD · F-MOUNT</span>
             <motion.span
               style={{ opacity: cueOpacity }}
               className="hidden sm:inline"
             >
               SCROLL TO REVEAL ↓
             </motion.span>
-            <span>LOCAL PI 4 ARCHIVE · RAW + JPEG</span>
+            <span>PI 4 ARCHIVE · RAW + JPEG</span>
           </div>
           <div className="h-[1px] w-full overflow-hidden bg-[var(--border-hairline)]">
             <motion.div
