@@ -178,6 +178,7 @@ def row_to_photo(row: sqlite3.Row, public_base: str) -> dict[str, Any]:
         "thumbUrl": _media_url(public_base, f"/media/thumb/{photo_id}.webp"),
         "previewUrl": _media_url(public_base, f"/media/preview/{photo_id}.webp"),
         "originalUrl": _media_url(public_base, f"/media/original/{photo_id}"),
+        "originalFilename": row["original_filename"],
         "exif": {
             "camera": row["camera"],
             "lens": row["lens"],

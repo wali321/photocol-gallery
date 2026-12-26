@@ -62,6 +62,44 @@ function formatTakenDate(iso: string): string {
   });
 }
 
+const FULL_RES_ZOOM_THRESHOLD = 1.15;
+const BROWSER_RENDERABLE_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".avif",
+]);
+
+function getFileExtension(pathOrUrl: string): string | null {
+  const clean = pathOrUrl.split(/[?#]/, 1)[0] ?? "";
+  const lastSlash = clean.lastIndexOf("/");
+  const base = lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean;
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0 || dot === base.length - 1) return null;
+  return base.slice(dot).toLowerCase();
+}
+
+function canBrowserRenderOriginal(photo: Photo): boolean {
+  if (!photo.originalUrl || photo.originalUrl === photo.previewUrl) {
+    return false;
+  }
+  if (photo.originalUrl.startsWith("data:")) {
+    return false;
+  }
+  const filenameExt = photo.originalFilename
+    ? getFileExtension(photo.originalFilename)
+    : null;
+  if (filenameExt) {
+    return BROWSER_RENDERABLE_EXTENSIONS.has(filenameExt);
+  }
+  const urlExt = getFileExtension(photo.originalUrl);
+  if (urlExt) {
+    return BROWSER_RENDERABLE_EXTENSIONS.has(urlExt);
+  }
+  return true;
+}
+
 export function PinchZoomLightbox({
   photo,
   photos,
@@ -76,6 +114,9 @@ export function PinchZoomLightbox({
   const [showExifDrawer, setShowExifDrawer] = useState(false);
   const [zoomLabel, setZoomLabel] = useState("1.0x");
   const [isZoomed, setIsZoomed] = useState(false);
+  const [resolutionState, setResolutionState] = useState<
+    "preview" | "loading" | "full"
+  >("preview");
   const [pinInput, setPinInput] = useState("");
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [pendingAction, setPendingAction] = useState<"feature" | "delete" | null>(
@@ -87,6 +128,9 @@ export function PinchZoomLightbox({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const activePhotoIdRef = useRef<string | null>(null);
+  const requestedFullResIdRef = useRef<string | null>(null);
+  const preloaderRef = useRef<HTMLImageElement | null>(null);
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -174,18 +218,67 @@ export function PinchZoomLightbox({
     [x, y, scale]
   );
 
+  const triggerFullResPreload = useCallback(
+    (targetPhoto: Photo) => {
+      if (
+        !vaultOnline ||
+        isMockMode ||
+        !canBrowserRenderOriginal(targetPhoto) ||
+        requestedFullResIdRef.current === targetPhoto.id
+      ) {
+        return;
+      }
+
+      requestedFullResIdRef.current = targetPhoto.id;
+      setResolutionState("loading");
+
+      const loader = new window.Image();
+      loader.decoding = "async";
+      preloaderRef.current = loader;
+
+      loader.onload = () => {
+        if (activePhotoIdRef.current !== targetPhoto.id) return;
+        setResolutionState("full");
+      };
+
+      loader.onerror = () => {
+        if (activePhotoIdRef.current !== targetPhoto.id) return;
+        setResolutionState("preview");
+      };
+
+      loader.src = targetPhoto.originalUrl;
+    },
+    [vaultOnline, isMockMode]
+  );
+
   // Sync live zoom readout without touching React state on pan translations
   useEffect(() => {
     const unsub = scale.on("change", (latest) => {
       setZoomLabel(`${latest.toFixed(1)}x`);
       setIsZoomed(latest > 1.02);
+      if (latest > FULL_RES_ZOOM_THRESHOLD && photo) {
+        triggerFullResPreload(photo);
+      }
     });
     return () => unsub();
-  }, [scale]);
+  }, [scale, photo, triggerFullResPreload]);
 
   // Reset transforms and transient management state when photo changes
   useEffect(() => {
-    if (!photo) return;
+    if (preloaderRef.current) {
+      preloaderRef.current.onload = null;
+      preloaderRef.current.onerror = null;
+      preloaderRef.current = null;
+    }
+    requestedFullResIdRef.current = null;
+    setResolutionState("preview");
+
+    if (!photo) {
+      activePhotoIdRef.current = null;
+      return;
+    }
+
+    activePhotoIdRef.current = photo.id;
     resetZoom(true);
     activePointers.current.clear();
     gestureRef.current.mode = "none";
@@ -720,7 +813,11 @@ export function PinchZoomLightbox({
             >
               <img
                 ref={imgRef}
-                src={photo.previewUrl}
+                src={
+                  resolutionState === "full"
+                    ? photo.originalUrl
+                    : photo.previewUrl
+                }
                 alt={photo.title}
                 loading="eager"
                 decoding="async"
@@ -728,6 +825,7 @@ export function PinchZoomLightbox({
                 style={{
                   aspectRatio: `${photo.aspectRatio}`,
                   backgroundColor: photo.dominantColor,
+                  imageRendering: "auto",
                 }}
                 className="max-h-[calc(100vh-150px)] max-w-[92vw] object-contain"
               />
@@ -813,6 +911,18 @@ export function PinchZoomLightbox({
                 {photo.exif.iso} · {photo.exif.focalLength}
               </span>
 
+              <span
+                className={`border px-2 py-0.5 uppercase tracking-[0.08em] ${divider} ${
+                  resolutionState === "full" ? inkPrimary : inkMuted
+                }`}
+              >
+                {resolutionState === "full"
+                  ? "FULL RES"
+                  : resolutionState === "loading"
+                  ? "LOADING FULL RES…"
+                  : "1800PX PREVIEW"}
+              </span>
+
               <span className={`border px-2 py-0.5 ${divider}`}>
                 {zoomLabel}
               </span>
@@ -876,10 +986,10 @@ export function PinchZoomLightbox({
               {vaultOnline ? (
                 <a
                   href={photo.originalUrl}
-                  download
+                  download={photo.originalFilename || true}
                   className={`border px-3 py-1 uppercase tracking-[0.1em] transition-colors ${divider} hover:opacity-80`}
                 >
-                  Download Original
+                  Download Master
                 </a>
               ) : (
                 <span

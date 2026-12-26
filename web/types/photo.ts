@@ -20,6 +20,7 @@ export interface Photo {
   thumbUrl: string;
   previewUrl: string;
   originalUrl: string;
+  originalFilename?: string;
   exif: PhotoExif;
 }
 
