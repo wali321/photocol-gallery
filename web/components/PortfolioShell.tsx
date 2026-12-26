@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
-import { OrbitHero } from "@/components/OrbitHero";
+import { HeroCylinderCarousel } from "@/components/HeroCylinderCarousel";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
 import { UploadDrawer } from "@/components/UploadDrawer";
 import {
@@ -225,7 +225,11 @@ export function PortfolioShell({
       </header>
 
       <main>
-        <OrbitHero photos={featured} onSelectPhoto={setSelectedPhoto} />
+        <HeroCylinderCarousel
+          photos={featured}
+          fallbackPhotos={photos}
+          onSelectPhoto={setSelectedPhoto}
+        />
 
         <div className="pt-8 md:pt-12">
           <InteractiveGallery
