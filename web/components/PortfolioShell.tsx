@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorialHero } from "@/components/EditorialHero";
 import { HeroCylinderCarousel } from "@/components/HeroCylinderCarousel";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
@@ -54,6 +54,9 @@ export function PortfolioShell({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
 
+  const didHydrateRef = useRef(false);
+  const filterSeqRef = useRef(0);
+
   // Sync theme state from DOM dataset bootstrapped in layout.tsx
   useEffect(() => {
     const current =
@@ -97,11 +100,32 @@ export function PortfolioShell({
     [activeAlbum, activeLens]
   );
 
-  // Hydrate client-side from same-origin /api/* on mount so browser reflects live Pi state
+  // Hydrate once on mount so browser reflects live Pi state without resetting user filters
   useEffect(() => {
-    if (forcedMock) return;
-    void refreshArchive("All", "All");
-  }, [forcedMock, refreshArchive]);
+    if (forcedMock || didHydrateRef.current) return;
+    didHydrateRef.current = true;
+    let cancelled = false;
+
+    async function hydrateOnce() {
+      const [healthRes, featuredRes, photosRes] = await Promise.all([
+        fetchHealth(),
+        fetchFeaturedPhotos(),
+        fetchPhotos({ limit: 36 }),
+      ]);
+      if (cancelled || filterSeqRef.current > 0) return;
+      setHealth(healthRes);
+      setFeatured(featuredRes);
+      setPhotos(photosRes.photos);
+      setAlbums(photosRes.albums);
+      setLenses(photosRes.lenses);
+      setNextCursor(photosRes.nextCursor);
+    }
+
+    void hydrateOnce();
+    return () => {
+      cancelled = true;
+    };
+  }, [forcedMock]);
 
   // Global keyboard shortcuts: 'U' for Upload Drawer, 'T' for Darkroom Mode
   useEffect(() => {
@@ -134,11 +158,13 @@ export function PortfolioShell({
   }, [selectedPhoto, uploadOpen, toggleTheme]);
 
   const applyFilter = useCallback(async (album: string, lens: string) => {
+    const seq = ++filterSeqRef.current;
     const res = await fetchPhotos({
       album: album === "All" ? undefined : album,
       lens: lens === "All" ? undefined : lens,
       limit: 36,
     });
+    if (seq !== filterSeqRef.current) return;
     setPhotos(res.photos);
     setNextCursor(res.nextCursor);
     if (res.albums.length > 0) setAlbums(res.albums);

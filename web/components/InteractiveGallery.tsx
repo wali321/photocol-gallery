@@ -27,8 +27,12 @@ const MORPH_TRANSITION = {
 
 function getShortLensLabel(lens: string): string {
   if (lens === "All") return "All Lenses";
-  const match = lens.match(/(\d+(?:-\d+)?mm)/i);
-  return match ? match[1] : lens;
+  const match = lens.match(/(\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?)\s*mm/i);
+  if (!match) return lens;
+  const normalized = match[1]
+    .replace(/\s+/g, "")
+    .replace(/\.0(?=-|$)/g, "");
+  return `${normalized}mm`;
 }
 
 function useColumnCount(): number {
@@ -246,19 +250,17 @@ export function InteractiveGallery({
   }, [albums]);
 
   const lensTabs = useMemo(() => {
-    const shortKeys = new Map<string, string>();
-    shortKeys.set("All", "All");
+    const byLabel = new Map<string, { value: string; label: string }>();
+    byLabel.set("All", { value: "All", label: "All" });
     for (const full of lenses) {
-      const label = getShortLensLabel(full);
-      const queryValue = label.replace(/\s+Lenses$/i, "");
-      if (!shortKeys.has(queryValue)) {
-        shortKeys.set(queryValue, label);
+      const cleanFull = full.trim();
+      if (!cleanFull || cleanFull.toLowerCase() === "all") continue;
+      const label = getShortLensLabel(cleanFull);
+      if (!byLabel.has(label)) {
+        byLabel.set(label, { value: cleanFull, label });
       }
     }
-    return Array.from(shortKeys.entries()).map(([value, label]) => ({
-      value,
-      label: value === "All" ? "All" : label,
-    }));
+    return Array.from(byLabel.values());
   }, [lenses]);
 
   const columns = useMemo(() => {
