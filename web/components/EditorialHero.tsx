@@ -95,23 +95,23 @@ export function EditorialHero({
   // Keep direct scroll-scrubbing active even when OS reduced-motion is enabled
   const p = prefersReducedMotion ? scrollYProgress : smoothProgress;
 
-  // Layer A: Top Editorial Row (0 -> 0.50)
-  const topY = useTransform(p, [0, 0.5], ["0vh", "-26vh"]);
-  const topScale = useTransform(p, [0, 0.5], [1, 0.94]);
-  const topOpacity = useTransform(p, [0, 0.42], [1, 0]);
-  const topPointerEvents = useTransform(p, (v) => (v > 0.38 ? "none" : "auto"));
-  const cardRotate = useTransform(p, [0, 0.5], [-4, 4]);
+  // Layer A: Top Editorial Row exits cleanly before camera enters (0 -> 0.34)
+  const topY = useTransform(p, [0, 0.34], ["0vh", "-34vh"]);
+  const topScale = useTransform(p, [0, 0.34], [1, 0.94]);
+  const topOpacity = useTransform(p, [0, 0.28], [1, 0]);
+  const topPointerEvents = useTransform(p, (v) => (v > 0.25 ? "none" : "auto"));
+  const cardRotate = useTransform(p, [0, 0.34], [-4, 3]);
 
-  // Layer B: Giant Background NIKON D3000 Wordmark (0 -> 0.82, hold 0.82 -> 1.0)
-  const wordX = useTransform(p, [0, 0.82, 1], ["10vw", "-4vw", "-4vw"]);
-  const wordY = useTransform(p, [0, 0.82, 1], ["30vh", "-2vh", "-2vh"]);
-  const wordScale = useTransform(p, [0, 0.82, 1], [0.86, 1.06, 1.06]);
-  const wordOpacity = useTransform(p, [0, 0.82, 1], [0.14, 1, 1]);
+  // Layer B: Giant Background NIKON D3000 Wordmark stays low until Layer A clears, then rises (0.22 -> 0.80)
+  const wordX = useTransform(p, [0, 0.8, 1], ["8vw", "-3vw", "-3vw"]);
+  const wordY = useTransform(p, [0, 0.22, 0.8, 1], ["44vh", "36vh", "0vh", "0vh"]);
+  const wordScale = useTransform(p, [0, 0.8, 1], [0.86, 1.04, 1.04]);
+  const wordOpacity = useTransform(p, [0, 0.22, 0.78, 1], [0.1, 0.18, 1, 1]);
 
-  // Layer C: Foreground Nikon D3000 Camera Cutout (0 -> 0.82, hold 0.82 -> 1.0)
-  const camY = useTransform(p, [0, 0.82, 1], ["42vh", "0vh", "0vh"]);
-  const camScale = useTransform(p, [0, 0.82, 1], [0.78, 1.08, 1.08]);
-  const camOpacity = useTransform(p, [0, 0.25, 1], [0.92, 1, 1]);
+  // Layer C: Foreground Nikon D3000 Cutout stays docked low during Layer A exit, then rises (0.22 -> 0.80)
+  const camY = useTransform(p, [0, 0.22, 0.8, 1], ["56vh", "44vh", "0vh", "0vh"]);
+  const camScale = useTransform(p, [0, 0.8, 1], [0.8, 1.04, 1.04]);
+  const camOpacity = useTransform(p, [0, 0.28, 1], [0.85, 1, 1]);
 
   // Bottom cue & scrub progress bar
   const cueOpacity = useTransform(p, [0, 0.2], [1, 0]);
@@ -265,7 +265,7 @@ export function EditorialHero({
               style={{
                 filter: "drop-shadow(0 30px 44px rgba(0, 0, 0, 0.32))",
               }}
-              className="h-auto w-[270px] max-w-[78vw] object-contain sm:w-[390px] lg:w-[500px]"
+              className="h-auto max-h-[54vh] w-[270px] max-w-[78vw] object-contain sm:w-[390px] lg:w-[480px]"
             />
           </motion.div>
         </div>
