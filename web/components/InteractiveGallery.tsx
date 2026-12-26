@@ -10,8 +10,12 @@ interface InteractiveGalleryProps {
   lenses: string[];
   activeAlbum: string;
   activeLens: string;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
   onAlbumChange: (album: string) => void;
   onLensChange: (lens: string) => void;
+  onToggleSelectionMode: () => void;
+  onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -71,8 +75,11 @@ interface GalleryPlateProps {
   aspectMode: SheetAspectMode;
   layoutKeyPrefix: string;
   hoveredId: string | null;
+  selectionMode: boolean;
+  isSelected: boolean;
   reducedMotion: boolean;
   onHoverChange: (id: string | null) => void;
+  onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelect: (photo: Photo) => void;
 }
 
@@ -82,8 +89,11 @@ function GalleryPlate({
   aspectMode,
   layoutKeyPrefix,
   hoveredId,
+  selectionMode,
+  isSelected,
   reducedMotion,
   onHoverChange,
+  onToggleSelect,
   onSelect,
 }: GalleryPlateProps) {
   const cardRef = useRef<HTMLElement | null>(null);
@@ -115,9 +125,10 @@ function GalleryPlate({
   }, [reducedMotion]);
 
   const isActive = hoveredId === photo.id;
-  const isDimmed = hoveredId !== null && hoveredId !== photo.id;
+  const isDimmed = hoveredId !== null && hoveredId !== photo.id && !isSelected;
   const staggerDelay = reducedMotion ? 0 : (index % 6) * 0.045;
   const frameAspect = aspectMode === "3:2" ? "3 / 2" : `${photo.aspectRatio}`;
+  const showCheckbox = selectionMode || isSelected || isActive;
 
   return (
     <motion.article
@@ -148,16 +159,67 @@ function GalleryPlate({
         y: revealed ? 0 : 18,
         scale: revealed ? 1 : 0.985,
       }}
-      className="w-full"
+      onMouseEnter={() => onHoverChange(photo.id)}
+      onMouseLeave={() => onHoverChange(null)}
+      className="group relative w-full"
     >
+      {/* Top-Left 1px Architectural Selection Checkbox */}
       <button
         type="button"
-        onClick={() => onSelect(photo)}
-        onMouseEnter={() => onHoverChange(photo.id)}
-        onMouseLeave={() => onHoverChange(null)}
+        aria-pressed={isSelected}
+        aria-label={`${isSelected ? "Deselect" : "Select"} ${photo.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSelect(photo.id, e.shiftKey);
+        }}
+        style={{ opacity: showCheckbox ? 1 : 0 }}
+        className={`absolute left-2.5 top-2.5 z-20 flex h-5 w-5 cursor-pointer items-center justify-center border transition-opacity duration-150 focus:opacity-100 focus:outline-none ${
+          isSelected
+            ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]"
+            : "border-[#FAF7F0]/80 bg-[#0D0E0D]/55 text-[#FAF7F0] hover:bg-[#0D0E0D]/80"
+        }`}
+      >
+        {isSelected && (
+          <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+            <path
+              d="M2.2 6.3 4.7 8.8 9.8 3.2"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            />
+          </svg>
+        )}
+      </button>
+
+      {/* Top-Right Lightbox Expand Button (available in Selection Mode) */}
+      {selectionMode && (
+        <button
+          type="button"
+          aria-label={`Inspect ${photo.title} in lightbox`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(photo);
+          }}
+          style={{ opacity: isActive ? 1 : 0.72 }}
+          className="absolute right-2.5 top-2.5 z-20 flex h-5 w-5 cursor-pointer items-center justify-center border border-[#FAF7F0]/80 bg-[#0D0E0D]/60 font-mono text-[10px] text-[#FAF7F0] transition-opacity hover:bg-[#0D0E0D]/85 focus:opacity-100 focus:outline-none"
+        >
+          ⤢
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={(e) => {
+          if (selectionMode || e.shiftKey) {
+            onToggleSelect(photo.id, e.shiftKey);
+          } else {
+            onSelect(photo);
+          }
+        }}
         onFocus={() => onHoverChange(photo.id)}
         onBlur={() => onHoverChange(null)}
-        className="group block w-full cursor-pointer text-left focus:outline-none"
+        className="block w-full cursor-pointer text-left focus:outline-none"
       >
         <motion.div
           layout
@@ -166,6 +228,8 @@ function GalleryPlate({
           style={{
             aspectRatio: frameAspect,
             backgroundColor: photo.dominantColor,
+            outline: isSelected ? "2px solid var(--ink-primary)" : "none",
+            outlineOffset: "-2px",
           }}
           className="relative w-full overflow-hidden"
         >
@@ -176,7 +240,11 @@ function GalleryPlate({
             decoding="async"
             style={{
               transform:
-                isActive && !reducedMotion ? "scale(1.035)" : "scale(1)",
+                isActive && !reducedMotion
+                  ? "scale(1.035)"
+                  : isSelected
+                  ? "scale(0.985)"
+                  : "scale(1)",
             }}
             className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
           />
@@ -184,7 +252,7 @@ function GalleryPlate({
           {/* Animated 1px Corner Crop-Marks (L-Brackets) */}
           <div
             aria-hidden="true"
-            style={{ opacity: isActive ? 1 : 0 }}
+            style={{ opacity: isActive && !isSelected ? 1 : 0 }}
             className="pointer-events-none absolute inset-2.5 transition-opacity duration-200"
           >
             <span
@@ -264,8 +332,11 @@ interface PhotoGroupSectionProps {
   aspectMode: SheetAspectMode;
   columnCount: number;
   hoveredId: string | null;
+  selectionMode: boolean;
+  selectedIds: Set<string>;
   reducedMotion: boolean;
   onHoverChange: (id: string | null) => void;
+  onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
 }
 
@@ -276,8 +347,11 @@ function PhotoGroupSection({
   aspectMode,
   columnCount,
   hoveredId,
+  selectionMode,
+  selectedIds,
   reducedMotion,
   onHoverChange,
+  onToggleSelect,
   onSelectPhoto,
 }: PhotoGroupSectionProps) {
   const columns = useMemo(() => {
@@ -321,8 +395,11 @@ function PhotoGroupSection({
               aspectMode="3:2"
               layoutKeyPrefix={groupKey}
               hoveredId={hoveredId}
+              selectionMode={selectionMode}
+              isSelected={selectedIds.has(photo.id)}
               reducedMotion={reducedMotion}
               onHoverChange={onHoverChange}
+              onToggleSelect={onToggleSelect}
               onSelect={onSelectPhoto}
             />
           ))}
@@ -342,8 +419,11 @@ function PhotoGroupSection({
                   aspectMode="original"
                   layoutKeyPrefix={groupKey}
                   hoveredId={hoveredId}
+                  selectionMode={selectionMode}
+                  isSelected={selectedIds.has(photo.id)}
                   reducedMotion={reducedMotion}
                   onHoverChange={onHoverChange}
+                  onToggleSelect={onToggleSelect}
                   onSelect={onSelectPhoto}
                 />
               ))}
@@ -361,8 +441,12 @@ export function InteractiveGallery({
   lenses,
   activeAlbum,
   activeLens,
+  selectionMode,
+  selectedIds,
   onAlbumChange,
   onLensChange,
+  onToggleSelectionMode,
+  onToggleSelect,
   onSelectPhoto,
   hasMore = false,
   loadingMore = false,
@@ -421,7 +505,7 @@ export function InteractiveGallery({
     <section
       id="archive-gallery"
       aria-label="Photographic Contact-Sheet Archive"
-      className="mx-auto max-w-[1440px] px-4 pb-24 md:px-10"
+      className="mx-auto max-w-[1440px] px-4 pb-28 md:px-10"
     >
       {/* Structured Archive Controls Sub-Bar */}
       <div className="mb-10 space-y-4 border-b border-[var(--border-hairline)] pb-4">
@@ -458,36 +542,51 @@ export function InteractiveGallery({
             })}
           </nav>
 
-          {/* Lens Filters */}
-          <div
-            aria-label="Filter by lens"
-            className="flex flex-wrap items-center gap-4 border-l border-[var(--border-hairline)] pl-4"
-          >
-            {lensTabs.map((lens) => {
-              const selected =
-                activeLens.toLowerCase() === lens.value.toLowerCase();
-              return (
-                <button
-                  key={lens.value}
-                  type="button"
-                  onClick={() => onLensChange(lens.value)}
-                  className={`relative cursor-pointer pb-1 font-mono text-[11px] tracking-[0.03em] transition-colors ${
-                    selected
-                      ? "text-[var(--ink-primary)]"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {lens.label}
-                  {selected && (
-                    <motion.span
-                      layoutId="active-lens-underline"
-                      transition={MORPH_TRANSITION}
-                      className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[var(--ink-primary)]"
-                    />
-                  )}
-                </button>
-              );
-            })}
+          {/* Lens Filters + Select Toggle */}
+          <div className="flex flex-wrap items-center gap-4">
+            <div
+              aria-label="Filter by lens"
+              className="flex flex-wrap items-center gap-4 border-l border-[var(--border-hairline)] pl-4"
+            >
+              {lensTabs.map((lens) => {
+                const selected =
+                  activeLens.toLowerCase() === lens.value.toLowerCase();
+                return (
+                  <button
+                    key={lens.value}
+                    type="button"
+                    onClick={() => onLensChange(lens.value)}
+                    className={`relative cursor-pointer pb-1 font-mono text-[11px] tracking-[0.03em] transition-colors ${
+                      selected
+                        ? "text-[var(--ink-primary)]"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {lens.label}
+                    {selected && (
+                      <motion.span
+                        layoutId="active-lens-underline"
+                        transition={MORPH_TRANSITION}
+                        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[var(--ink-primary)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={selectionMode}
+              onClick={onToggleSelectionMode}
+              className={`cursor-pointer border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] transition-colors ${
+                selectionMode
+                  ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]"
+                  : "border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+              }`}
+            >
+              {selectionMode ? "Done Selecting [S]" : "Select [S]"}
+            </button>
           </div>
         </div>
 
@@ -587,8 +686,11 @@ export function InteractiveGallery({
                 aspectMode={aspectMode}
                 columnCount={columnCount}
                 hoveredId={hoveredId}
+                selectionMode={selectionMode}
+                selectedIds={selectedIds}
                 reducedMotion={reducedMotion}
                 onHoverChange={setHoveredId}
+                onToggleSelect={onToggleSelect}
                 onSelectPhoto={onSelectPhoto}
               />
             ))}

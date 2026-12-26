@@ -19,6 +19,7 @@
   --ink-primary: #111811;
   --ink-muted: #5a5e5a;
   --border-hairline: rgba(17, 24, 17, 0.16);
+  --accent-safelight: #9e2a2b;
 }
 
 html[data-theme="dark"] {
@@ -29,6 +30,7 @@ html[data-theme="dark"] {
   --ink-primary: #edeae2;
   --ink-muted: #8e928d;
   --border-hairline: rgba(237, 234, 226, 0.14);
+  --accent-safelight: #d94c4c;
 }
 
 html,

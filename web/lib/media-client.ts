@@ -347,3 +347,75 @@ export async function deletePhoto(id: string, pin: string): Promise<void> {
     throw new Error(err.detail || `Delete failed (${res.status})`);
   }
 }
+
+export async function batchUpdatePhotos(
+  ids: string[],
+  patch: { album?: string; featured?: boolean },
+  pin: string
+): Promise<{ updated: number }> {
+  if (FORCE_MOCK) {
+    throw new Error("Batch updates require the Raspberry Pi backend.");
+  }
+
+  const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/update`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Upload-Pin": pin.trim(),
+    },
+    body: JSON.stringify({ ids, ...patch }),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail || `Batch update failed (${res.status})`);
+  }
+
+  return (await res.json()) as { updated: number };
+}
+
+export async function batchDeletePhotos(
+  ids: string[],
+  pin: string
+): Promise<{ deleted: number }> {
+  if (FORCE_MOCK) {
+    throw new Error("Batch deletes require the Raspberry Pi backend.");
+  }
+
+  const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/delete`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Upload-Pin": pin.trim(),
+    },
+    body: JSON.stringify({ ids }),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail || `Batch delete failed (${res.status})`);
+  }
+
+  return (await res.json()) as { deleted: number };
+}
+
+export async function batchDownloadPhotos(ids: string[]): Promise<Blob> {
+  if (FORCE_MOCK) {
+    throw new Error("ZIP download requires the Raspberry Pi backend.");
+  }
+
+  const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/download`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ids }),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail || `Batch download failed (${res.status})`);
+  }
+
+  return await res.blob();
+}

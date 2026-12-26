@@ -21,13 +21,15 @@ import re
 import shutil
 import sqlite3
 import uuid
+import zipfile
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from PIL import ExifTags, Image, ImageDraw, ImageOps
 from pydantic import BaseModel
 
@@ -495,6 +497,97 @@ class PhotoPatchPayload(BaseModel):
     featured: bool | None = None
 
 
+class BatchUpdatePayload(BaseModel):
+    ids: list[str]
+    album: str | None = None
+    featured: bool | None = None
+
+
+class BatchIdsPayload(BaseModel):
+    ids: list[str]
+
+
+def _normalize_batch_ids(raw_ids: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in raw_ids:
+        pid = item.strip()
+        if not PHOTO_ID_RE.match(pid):
+            raise HTTPException(status_code=400, detail=f"Invalid photo id '{item}'")
+        if pid not in seen:
+            seen.add(pid)
+            cleaned.append(pid)
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="At least one photo id is required")
+    return cleaned
+
+
+class _StreamingZipBuffer(io.RawIOBase):
+    """Unseekable byte sink so zipfile writes streaming ZIP_STORED chunks with low RAM."""
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def write(self, b: bytes | bytearray | memoryview) -> int:  # type: ignore[override]
+        chunk = bytes(b)
+        self._buf.extend(chunk)
+        return len(chunk)
+
+    def drain(self) -> bytes:
+        if not self._buf:
+            return b""
+        data = bytes(self._buf)
+        self._buf.clear()
+        return data
+
+
+def _dedupe_zip_filename(original_filename: str, used: set[str]) -> str:
+    safe_name = Path(original_filename).name or "photo.jpg"
+    if safe_name not in used:
+        used.add(safe_name)
+        return safe_name
+    stem = Path(safe_name).stem or "photo"
+    suffix = Path(safe_name).suffix
+    counter = 2
+    while True:
+        candidate = f"{stem}_{counter}{suffix}"
+        if candidate not in used:
+            used.add(candidate)
+            return candidate
+        counter += 1
+
+
+def _iter_zip_archive(entries: list[tuple[Path, str]]) -> Iterator[bytes]:
+    sink = _StreamingZipBuffer()
+    with zipfile.ZipFile(sink, mode="w", compression=zipfile.ZIP_STORED) as zf:
+        for file_path, arcname in entries:
+            if not file_path.is_file():
+                continue
+            zinfo = zipfile.ZipInfo.from_file(file_path, arcname=arcname)
+            zinfo.compress_type = zipfile.ZIP_STORED
+            with zf.open(zinfo, mode="w") as zip_entry, file_path.open("rb") as src:
+                while True:
+                    chunk = src.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    zip_entry.write(chunk)
+                    out = sink.drain()
+                    if out:
+                        yield out
+            out = sink.drain()
+            if out:
+                yield out
+    trailing = sink.drain()
+    if trailing:
+        yield trailing
+
+
 _initial_settings = get_settings()
 _ensure_vault_dirs(_initial_settings["vault_dir"])
 init_db(_initial_settings["db_path"]).close()
@@ -750,6 +843,123 @@ async def upload_photos(
         return {"uploaded": uploaded_records, "count": len(uploaded_records)}
     finally:
         conn.close()
+
+
+@app.post("/api/photos/batch/update", dependencies=[Depends(verify_upload_pin)])
+def batch_update_photos(payload: BatchUpdatePayload) -> dict[str, int]:
+    ids = _normalize_batch_ids(payload.ids)
+    updates: list[str] = []
+    params: list[Any] = []
+
+    if payload.album is not None:
+        clean_album = payload.album.strip()
+        if not clean_album:
+            raise HTTPException(status_code=400, detail="Album cannot be empty")
+        updates.append("album = ?")
+        params.append(clean_album)
+
+    if payload.featured is not None:
+        updates.append("is_featured = ?")
+        params.append(1 if payload.featured else 0)
+
+    if not updates:
+        raise HTTPException(
+            status_code=400, detail="Provide at least album or featured to update"
+        )
+
+    settings = get_settings()
+    conn = _open_db(settings["db_path"])
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        cursor = conn.execute(
+            f"UPDATE photos SET {', '.join(updates)} WHERE id IN ({placeholders});",
+            [*params, *ids],
+        )
+        conn.commit()
+        return {"updated": int(cursor.rowcount)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/photos/batch/delete", dependencies=[Depends(verify_upload_pin)])
+def batch_delete_photos(payload: BatchIdsPayload) -> dict[str, int]:
+    ids = _normalize_batch_ids(payload.ids)
+    settings = get_settings()
+    vault_dir: Path = settings["vault_dir"]
+    conn = _open_db(settings["db_path"])
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        rows = conn.execute(
+            f"SELECT id, stored_ext FROM photos WHERE id IN ({placeholders});",
+            ids,
+        ).fetchall()
+
+        if not rows:
+            return {"deleted": 0}
+
+        cursor = conn.execute(
+            f"DELETE FROM photos WHERE id IN ({placeholders});",
+            ids,
+        )
+        conn.commit()
+
+        for row in rows:
+            pid = row["id"]
+            stored_ext = row["stored_ext"]
+            for path in (
+                vault_dir / "originals" / f"{pid}{stored_ext}",
+                vault_dir / "thumb" / f"{pid}.webp",
+                vault_dir / "preview" / f"{pid}.webp",
+            ):
+                path.unlink(missing_ok=True)
+
+        return {"deleted": int(cursor.rowcount)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/photos/batch/download")
+def batch_download_photos(payload: BatchIdsPayload) -> StreamingResponse:
+    ids = _normalize_batch_ids(payload.ids)
+    settings = get_settings()
+    vault_dir: Path = settings["vault_dir"]
+    conn = _open_db(settings["db_path"])
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        rows = conn.execute(
+            f"""
+            SELECT id, original_filename, stored_ext
+            FROM photos
+            WHERE id IN ({placeholders})
+            ORDER BY taken_at DESC, id DESC;
+            """,
+            ids,
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="No matching photos found")
+
+    used_names: set[str] = set()
+    entries: list[tuple[Path, str]] = []
+    for row in rows:
+        orig_path = vault_dir / "originals" / f"{row['id']}{row['stored_ext']}"
+        if orig_path.is_file():
+            arcname = _dedupe_zip_filename(row["original_filename"], used_names)
+            entries.append((orig_path, arcname))
+
+    if not entries:
+        raise HTTPException(status_code=404, detail="Original files missing from vault")
+
+    return StreamingResponse(
+        _iter_zip_archive(entries),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="photocol-selection.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.patch("/api/photos/{photo_id}", dependencies=[Depends(verify_upload_pin)])

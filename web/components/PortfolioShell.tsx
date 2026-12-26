@@ -1,12 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BatchActionBar } from "@/components/BatchActionBar";
 import { EditorialHero } from "@/components/EditorialHero";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
 import { ScrollProgressBar } from "@/components/ScrollProgressBar";
 import { UploadDrawer } from "@/components/UploadDrawer";
 import {
+  batchDeletePhotos,
+  batchDownloadPhotos,
+  batchUpdatePhotos,
   deletePhoto,
   fetchFeaturedPhotos,
   fetchHealth,
@@ -53,6 +57,10 @@ export function PortfolioShell({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
 
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const lastSelectedIdRef = useRef<string | null>(null);
+
   const didHydrateRef = useRef(false);
   const filterSeqRef = useRef(0);
 
@@ -74,6 +82,60 @@ export function PortfolioShell({
       return next;
     });
   }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    lastSelectedIdRef.current = null;
+  }, []);
+
+  const selectAllVisible = useCallback(() => {
+    setSelectionMode(true);
+    setSelectedIds(new Set(photos.map((p) => p.id)));
+  }, [photos]);
+
+  const toggleSelectionMode = useCallback(() => {
+    setSelectionMode((prev) => {
+      if (prev) {
+        setSelectedIds(new Set());
+        lastSelectedIdRef.current = null;
+        return false;
+      }
+      return true;
+    });
+  }, []);
+
+  const handleToggleSelect = useCallback(
+    (photoId: string, shiftKey: boolean) => {
+      setSelectionMode(true);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastSelectedIdRef.current) {
+          const orderedIds = photos.map((p) => p.id);
+          const startIdx = orderedIds.indexOf(lastSelectedIdRef.current);
+          const endIdx = orderedIds.indexOf(photoId);
+          if (startIdx !== -1 && endIdx !== -1) {
+            const [lo, hi] =
+              startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+            for (let i = lo; i <= hi; i++) {
+              next.add(orderedIds[i]);
+            }
+            lastSelectedIdRef.current = photoId;
+            return next;
+          }
+        }
+
+        if (next.has(photoId)) {
+          next.delete(photoId);
+        } else {
+          next.add(photoId);
+        }
+        lastSelectedIdRef.current = photoId;
+        return next;
+      });
+    },
+    [photos]
+  );
 
   const refreshArchive = useCallback(
     async (albumOverride?: string, lensOverride?: string) => {
@@ -124,18 +186,39 @@ export function PortfolioShell({
     };
   }, [forcedMock]);
 
+  // Global keyboard shortcuts: 'T' Darkroom, 'U' Upload, 'S' Select Mode, Ctrl/Cmd+A & Escape in Selection Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (
+      const isTyping = Boolean(
         target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT")
-      ) {
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT")
+      );
+
+      if (e.key === "Escape" && !selectedPhoto && !uploadOpen && (selectionMode || selectedIds.size > 0)) {
+        if (isTyping) return;
+        e.preventDefault();
+        clearSelection();
         return;
       }
+
+      if (isTyping) return;
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key === "a" || e.key === "A") &&
+        selectionMode &&
+        !selectedPhoto &&
+        !uploadOpen
+      ) {
+        e.preventDefault();
+        selectAllVisible();
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if ((e.key === "t" || e.key === "T") && !selectedPhoto) {
         e.preventDefault();
@@ -144,14 +227,27 @@ export function PortfolioShell({
       }
 
       if (selectedPhoto || uploadOpen) return;
+
       if (e.key === "u" || e.key === "U") {
         e.preventDefault();
         setUploadOpen(true);
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        toggleSelectionMode();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedPhoto, uploadOpen, toggleTheme]);
+  }, [
+    selectedPhoto,
+    uploadOpen,
+    selectionMode,
+    selectedIds.size,
+    toggleTheme,
+    toggleSelectionMode,
+    clearSelection,
+    selectAllVisible,
+  ]);
 
   const applyFilter = useCallback(async (album: string, lens: string) => {
     const seq = ++filterSeqRef.current;
@@ -235,6 +331,49 @@ export function PortfolioShell({
       await refreshArchive();
     },
     [refreshArchive]
+  );
+
+  const handleBatchMoveToAlbum = useCallback(
+    async (album: string, pin: string) => {
+      const ids = Array.from(selectedIds);
+      await batchUpdatePhotos(ids, { album }, pin);
+      clearSelection();
+      await refreshArchive();
+    },
+    [selectedIds, clearSelection, refreshArchive]
+  );
+
+  const handleBatchSetFeatured = useCallback(
+    async (isFeatured: boolean, pin: string) => {
+      const ids = Array.from(selectedIds);
+      await batchUpdatePhotos(ids, { featured: isFeatured }, pin);
+      clearSelection();
+      await refreshArchive();
+    },
+    [selectedIds, clearSelection, refreshArchive]
+  );
+
+  const handleBatchDownloadZip = useCallback(async () => {
+    const ids = Array.from(selectedIds);
+    const blob = await batchDownloadPhotos(ids);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "photocol-selection.zip";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }, [selectedIds]);
+
+  const handleBatchDelete = useCallback(
+    async (pin: string) => {
+      const ids = Array.from(selectedIds);
+      await batchDeletePhotos(ids, pin);
+      clearSelection();
+      await refreshArchive();
+    },
+    [selectedIds, clearSelection, refreshArchive]
   );
 
   const lightboxList = useMemo(() => {
@@ -346,8 +485,12 @@ export function PortfolioShell({
             lenses={lenses}
             activeAlbum={activeAlbum}
             activeLens={activeLens}
+            selectionMode={selectionMode}
+            selectedIds={selectedIds}
             onAlbumChange={handleAlbumChange}
             onLensChange={handleLensChange}
+            onToggleSelectionMode={toggleSelectionMode}
+            onToggleSelect={handleToggleSelect}
             onSelectPhoto={setSelectedPhoto}
             hasMore={Boolean(nextCursor)}
             loadingMore={loadingMore}
@@ -360,6 +503,19 @@ export function PortfolioShell({
         <span>LIGHT &amp; GRAIN · PERSONAL DSLR ARCHIVE</span>
         <span>LOCAL VAULT · RASPBERRY PI 4 NODE</span>
       </footer>
+
+      <BatchActionBar
+        selectedCount={selectedIds.size}
+        totalVisible={photos.length}
+        albums={albums}
+        isMockMode={isMockActive}
+        onSelectAll={selectAllVisible}
+        onClearSelection={clearSelection}
+        onMoveToAlbum={handleBatchMoveToAlbum}
+        onSetFeatured={handleBatchSetFeatured}
+        onDownloadZip={handleBatchDownloadZip}
+        onDeleteSelected={handleBatchDelete}
+      />
 
       <UploadDrawer
         open={uploadOpen}
