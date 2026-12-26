@@ -48,7 +48,6 @@ function DarkroomSealBadge() {
           NIKON D3000 · CCD 10.2MP · ARCHIVE ·
         </textPath>
       </text>
-      {/* Aperture Blades Emblem */}
       <g
         transform="translate(60 60)"
         fill="none"
@@ -73,12 +72,34 @@ export function EditorialHero({
   vaultOnline,
 }: EditorialHeroProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const topGridRef = useRef<HTMLDivElement | null>(null);
+  const tiltedCardRef = useRef<HTMLDivElement | null>(null);
   const wordmarkRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (mq.matches) return;
+
+    const resetTransforms = () => {
+      if (wordmarkRef.current) {
+        wordmarkRef.current.style.transform = "translate3d(0, 0, 0)";
+        wordmarkRef.current.style.opacity = "1";
+      }
+      if (cameraRef.current) {
+        cameraRef.current.style.transform = "translate3d(0, 0, 0) scale(1)";
+      }
+      if (topGridRef.current) {
+        topGridRef.current.style.transform = "translate3d(0, 0, 0)";
+      }
+      if (tiltedCardRef.current) {
+        tiltedCardRef.current.style.transform = "rotate(-3deg)";
+      }
+    };
+
+    if (mq.matches) {
+      resetTransforms();
+      return;
+    }
 
     let rafId = 0;
 
@@ -86,39 +107,62 @@ export function EditorialHero({
       rafId = 0;
       const section = sectionRef.current;
       if (!section) return;
-      const rect = section.getBoundingClientRect();
-      const progress = Math.min(
-        1,
-        Math.max(-0.5, -rect.top / Math.max(1, rect.height))
-      );
 
+      const heroHeight = Math.max(1, section.offsetHeight);
+      const progress = Math.min(1, Math.max(0, window.scrollY / heroHeight));
+
+      // Plane 1: Background Giant Condensed Wordmark
       if (wordmarkRef.current) {
-        wordmarkRef.current.style.transform = `translate3d(0, ${
-          progress * 32
-        }px, 0)`;
+        const tx = progress * -48;
+        const ty = progress * 90;
+        const opacity = 1 - progress * 0.45;
+        wordmarkRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+        wordmarkRef.current.style.opacity = String(opacity);
       }
+
+      // Plane 2: Foreground Cutout Nikon D3000 Camera Body
       if (cameraRef.current) {
-        cameraRef.current.style.transform = `translate3d(0, ${
-          progress * -20
-        }px, 0)`;
+        const ty = progress * -55;
+        const sc = 1 + progress * 0.04;
+        cameraRef.current.style.transform = `translate3d(0, ${ty}px, 0) scale(${sc})`;
+      }
+
+      // Plane 3: Top Editorial Copy, Tilted Studio Card & Stats
+      if (topGridRef.current) {
+        const ty = progress * -30;
+        topGridRef.current.style.transform = `translate3d(0, ${ty}px, 0)`;
+      }
+      if (tiltedCardRef.current) {
+        const rot = -3 + progress * 3;
+        tiltedCardRef.current.style.transform = `rotate(${rot}deg)`;
       }
     };
 
-    const onScroll = () => {
-      if (rafId !== 0) return;
-      rafId = requestAnimationFrame(updateParallax);
+    const scheduleUpdate = () => {
+      if (mq.matches) {
+        resetTransforms();
+        return;
+      }
+      if (rafId === 0) {
+        rafId = requestAnimationFrame(updateParallax);
+      }
     };
 
     updateParallax();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
+    mq.addEventListener("change", scheduleUpdate);
+
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+      mq.removeEventListener("change", scheduleUpdate);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, []);
 
-  const handleJumpToRoller = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    const target = document.getElementById("featured-roller");
+  const handleJumpToGallery = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const target = document.getElementById("archive-gallery");
     if (target) {
       e.preventDefault();
       target.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -131,8 +175,11 @@ export function EditorialHero({
       aria-label="Nikon D3000 Editorial Camera Showcase"
       className="relative w-full overflow-hidden border-b border-[var(--border-hairline)] bg-[var(--bg-paper)]"
     >
-      {/* 3-Column Architectural Top Grid */}
-      <div className="mx-auto grid max-w-[1440px] grid-cols-1 md:grid-cols-12">
+      {/* Plane 3: 3-Column Architectural Top Grid */}
+      <div
+        ref={topGridRef}
+        className="mx-auto grid max-w-[1440px] grid-cols-1 will-change-transform md:grid-cols-12"
+      >
         {/* Left Column: Serif Headline + Jump Link */}
         <div className="flex flex-col justify-between border-b border-[var(--border-hairline)] px-4 py-10 md:col-span-4 md:border-b-0 md:border-r md:px-10 md:py-14">
           <div>
@@ -148,8 +195,8 @@ export function EditorialHero({
 
           <div className="mt-8 md:mt-12">
             <a
-              href="#featured-roller"
-              onClick={handleJumpToRoller}
+              href="#archive-gallery"
+              onClick={handleJumpToGallery}
               className="inline-block font-mono text-xs uppercase tracking-[0.14em] text-[var(--ink-primary)] underline decoration-[var(--border-hairline)] underline-offset-4 transition-opacity hover:opacity-70"
             >
               [Our Gallery]
@@ -162,8 +209,10 @@ export function EditorialHero({
           <div className="relative w-full max-w-[260px]">
             {/* Tilted backing sheet */}
             <div
+              ref={tiltedCardRef}
               aria-hidden="true"
-              className="absolute inset-0 -rotate-3 border border-[var(--border-hairline)] bg-[var(--bg-elevated)]"
+              style={{ transform: "rotate(-3deg)" }}
+              className="absolute inset-0 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] will-change-transform"
             />
             {/* Foreground square paper plate */}
             <div className="relative rotate-0 border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2.5">
@@ -214,7 +263,7 @@ export function EditorialHero({
         </div>
       </div>
 
-      {/* Bottom Focal Composition: Giant Edge-to-Edge Wordmark + Foreground Camera Cutout */}
+      {/* Bottom Focal Composition: Layered Giant Wordmark Behind Camera Cutout */}
       <div className="relative mx-auto max-w-[1440px] border-t border-[var(--border-hairline)] px-4 pb-8 pt-10 md:px-10 md:pb-12 md:pt-14">
         {/* Continuous vertical grid dividers running behind focal layer */}
         <div
@@ -227,21 +276,21 @@ export function EditorialHero({
         </div>
 
         <div className="relative flex min-h-[290px] items-center justify-center sm:min-h-[380px] lg:min-h-[470px]">
-          {/* Giant Edge-to-Edge Condensed Display Wordmark */}
+          {/* Plane 1: Giant Edge-to-Edge Condensed Display Wordmark Behind Cutout */}
           <div
             ref={wordmarkRef}
             aria-hidden="true"
-            className="pointer-events-none select-none text-center will-change-transform"
+            className="pointer-events-none absolute inset-0 z-0 flex select-none items-center justify-center overflow-hidden will-change-transform"
           >
-            <p className="whitespace-nowrap text-[14vw] font-bold uppercase leading-[0.86] tracking-[-0.055em] text-[var(--ink-primary)] xl:text-[184px]">
+            <p className="whitespace-nowrap text-[14.2vw] font-bold uppercase leading-[0.86] tracking-[-0.055em] text-[var(--ink-primary)] xl:text-[188px]">
               NIKON D3000
             </p>
           </div>
 
-          {/* Foreground Cutout Overlapping Giant Letters */}
+          {/* Plane 2: Foreground Cutout Overlapping Giant Letters */}
           <div
             ref={cameraRef}
-            className="pointer-events-none relative z-10 -mt-2 flex justify-center will-change-transform sm:-mt-4"
+            className="pointer-events-none relative z-10 flex justify-center will-change-transform"
           >
             <img
               src="/images/nikon-d3000-hero.png"
@@ -249,7 +298,7 @@ export function EditorialHero({
               loading="eager"
               decoding="async"
               style={{
-                filter: "drop-shadow(0 28px 40px rgba(0, 0, 0, 0.28))",
+                filter: "drop-shadow(0 28px 40px rgba(0, 0, 0, 0.30))",
               }}
               className="h-auto w-[280px] max-w-[78vw] object-contain sm:w-[400px] lg:w-[500px]"
             />

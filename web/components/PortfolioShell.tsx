@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorialHero } from "@/components/EditorialHero";
-import { HeroCylinderCarousel } from "@/components/HeroCylinderCarousel";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
 import { ScrollProgressBar } from "@/components/ScrollProgressBar";
@@ -57,7 +56,6 @@ export function PortfolioShell({
   const didHydrateRef = useRef(false);
   const filterSeqRef = useRef(0);
 
-  // Sync theme state from DOM dataset bootstrapped in layout.tsx
   useEffect(() => {
     const current =
       document.documentElement.dataset.theme === "dark" ? "dark" : "light";
@@ -100,7 +98,6 @@ export function PortfolioShell({
     [activeAlbum, activeLens]
   );
 
-  // Hydrate once on mount so browser reflects live Pi state without resetting user filters
   useEffect(() => {
     if (forcedMock || didHydrateRef.current) return;
     didHydrateRef.current = true;
@@ -127,7 +124,6 @@ export function PortfolioShell({
     };
   }, [forcedMock]);
 
-  // Global keyboard shortcuts: 'U' for Upload Drawer, 'T' for Darkroom Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -177,6 +173,17 @@ export function PortfolioShell({
       void applyFilter(album, activeLens);
     },
     [activeLens, applyFilter]
+  );
+
+  const handleQuickAlbumSelect = useCallback(
+    (album: string) => {
+      handleAlbumChange(album);
+      const target = document.getElementById("archive-gallery");
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [handleAlbumChange]
   );
 
   const handleLensChange = useCallback(
@@ -239,6 +246,12 @@ export function PortfolioShell({
     return Array.from(map.values());
   }, [photos, featured]);
 
+  const quickAlbums = useMemo(() => {
+    return Array.from(
+      new Set(["All", ...albums.filter((a) => a.toLowerCase() !== "all")])
+    ).slice(0, 5);
+  }, [albums]);
+
   const isMockActive = forcedMock || health.status === "mock";
 
   const statusText = useMemo(() => {
@@ -259,37 +272,64 @@ export function PortfolioShell({
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--ink-primary)]">
       <ScrollProgressBar />
 
-      {/* Editorial Top Bar */}
-      <header className="mx-auto flex max-w-[1440px] items-center justify-between border-b border-[var(--border-hairline)] px-4 py-4 md:px-10">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium tracking-[0.16em] text-[var(--ink-primary)]">
-            MONOGRAPH 01
-          </span>
-          <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] sm:inline">
-            / NIKON D3000 ARCHIVE
-          </span>
-        </div>
+      {/* Sticky Editorial Header */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-paper-translucent)] backdrop-blur-xs">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3.5 md:px-10">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs font-medium tracking-[0.16em] text-[var(--ink-primary)]">
+                MONOGRAPH 01
+              </span>
+              <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] sm:inline">
+                / NIKON D3000
+              </span>
+            </div>
 
-        <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-          <span aria-live="polite" className="hidden lg:inline">
-            {statusText}
-          </span>
-          <span className="hidden sm:inline">{health.total_photos} PLATES</span>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle Darkroom Mode"
-            className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
-          >
-            {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setUploadOpen(true)}
-            className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
-          >
-            Upload [U]
-          </button>
+            <nav
+              aria-label="Quick album filters"
+              className="hidden items-center gap-1.5 border-l border-[var(--border-hairline)] pl-4 lg:flex"
+            >
+              {quickAlbums.map((alb) => {
+                const selected = activeAlbum.toLowerCase() === alb.toLowerCase();
+                return (
+                  <button
+                    key={alb}
+                    type="button"
+                    onClick={() => handleQuickAlbumSelect(alb)}
+                    className={`cursor-pointer px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors ${
+                      selected
+                        ? "bg-[var(--ink-primary)] text-[var(--bg-paper)]"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {alb}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+            <span aria-live="polite" className="hidden xl:inline">
+              {statusText}
+            </span>
+            <span className="hidden sm:inline">{health.total_photos} PLATES</span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle Darkroom Mode"
+              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+            >
+              {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+            >
+              Upload [U]
+            </button>
+          </div>
         </div>
       </header>
 
@@ -299,13 +339,7 @@ export function PortfolioShell({
           vaultOnline={health.vault_online}
         />
 
-        <HeroCylinderCarousel
-          photos={featured}
-          fallbackPhotos={photos}
-          onSelectPhoto={setSelectedPhoto}
-        />
-
-        <div className="pt-12 md:pt-16">
+        <div className="pt-10 md:pt-14">
           <InteractiveGallery
             photos={photos}
             albums={albums}
