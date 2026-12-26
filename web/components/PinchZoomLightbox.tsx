@@ -80,11 +80,19 @@ function getFileExtension(pathOrUrl: string): string | null {
   return base.slice(dot).toLowerCase();
 }
 
+function getResolvedOriginalUrl(photo: Photo): string {
+  if (photo.originalUrl && photo.originalUrl.trim().length > 0) {
+    return photo.originalUrl;
+  }
+  return `/media/original/${photo.id}`;
+}
+
 function canBrowserRenderOriginal(photo: Photo): boolean {
-  if (!photo.originalUrl || photo.originalUrl === photo.previewUrl) {
+  const originalUrl = getResolvedOriginalUrl(photo);
+  if (!originalUrl || originalUrl === photo.previewUrl) {
     return false;
   }
-  if (photo.originalUrl.startsWith("data:")) {
+  if (originalUrl.startsWith("data:")) {
     return false;
   }
   const filenameExt = photo.originalFilename
@@ -93,7 +101,7 @@ function canBrowserRenderOriginal(photo: Photo): boolean {
   if (filenameExt) {
     return BROWSER_RENDERABLE_EXTENSIONS.has(filenameExt);
   }
-  const urlExt = getFileExtension(photo.originalUrl);
+  const urlExt = getFileExtension(originalUrl);
   if (urlExt) {
     return BROWSER_RENDERABLE_EXTENSIONS.has(urlExt);
   }
@@ -117,6 +125,10 @@ export function PinchZoomLightbox({
   const [resolutionState, setResolutionState] = useState<
     "preview" | "loading" | "full"
   >("preview");
+  const [decodedDims, setDecodedDims] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [pendingAction, setPendingAction] = useState<"feature" | "delete" | null>(
@@ -229,6 +241,7 @@ export function PinchZoomLightbox({
         return;
       }
 
+      const originalSrc = getResolvedOriginalUrl(targetPhoto);
       requestedFullResIdRef.current = targetPhoto.id;
       setResolutionState("loading");
 
@@ -237,8 +250,22 @@ export function PinchZoomLightbox({
       preloaderRef.current = loader;
 
       loader.onload = () => {
-        if (activePhotoIdRef.current !== targetPhoto.id) return;
-        setResolutionState("full");
+        const commitFullRes = () => {
+          if (activePhotoIdRef.current !== targetPhoto.id) return;
+          if (loader.naturalWidth > 0 && loader.naturalHeight > 0) {
+            setDecodedDims({
+              width: loader.naturalWidth,
+              height: loader.naturalHeight,
+            });
+          }
+          setResolutionState("full");
+        };
+
+        if (typeof loader.decode === "function") {
+          void loader.decode().then(commitFullRes, commitFullRes);
+        } else {
+          commitFullRes();
+        }
       };
 
       loader.onerror = () => {
@@ -246,7 +273,7 @@ export function PinchZoomLightbox({
         setResolutionState("preview");
       };
 
-      loader.src = targetPhoto.originalUrl;
+      loader.src = originalSrc;
     },
     [vaultOnline, isMockMode]
   );
@@ -272,6 +299,7 @@ export function PinchZoomLightbox({
     }
     requestedFullResIdRef.current = null;
     setResolutionState("preview");
+    setDecodedDims(null);
 
     if (!photo) {
       activePhotoIdRef.current = null;
@@ -279,6 +307,7 @@ export function PinchZoomLightbox({
     }
 
     activePhotoIdRef.current = photo.id;
+    setDarkroom(document.documentElement.dataset.theme === "dark");
     resetZoom(true);
     activePointers.current.clear();
     gestureRef.current.mode = "none";
@@ -808,24 +837,44 @@ export function PinchZoomLightbox({
             )}
 
             <motion.div
-              style={{ x, y, scale }}
-              className="flex items-center justify-center will-change-transform"
+              style={{
+                x,
+                y,
+                scale,
+                backfaceVisibility: "visible",
+              }}
+              className={
+                isZoomed || resolutionState === "full"
+                  ? "flex items-center justify-center"
+                  : "flex items-center justify-center will-change-transform"
+              }
             >
               <img
+                key={`${photo.id}-${resolutionState === "full" ? "full" : "preview"}`}
                 ref={imgRef}
                 src={
                   resolutionState === "full"
-                    ? photo.originalUrl
+                    ? getResolvedOriginalUrl(photo)
                     : photo.previewUrl
                 }
                 alt={photo.title}
                 loading="eager"
                 decoding="async"
                 draggable={false}
+                onLoad={(e) => {
+                  const imgEl = e.currentTarget;
+                  if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+                    setDecodedDims({
+                      width: imgEl.naturalWidth,
+                      height: imgEl.naturalHeight,
+                    });
+                  }
+                }}
                 style={{
                   aspectRatio: `${photo.aspectRatio}`,
                   backgroundColor: photo.dominantColor,
                   imageRendering: "auto",
+                  backfaceVisibility: "visible",
                 }}
                 className="max-h-[calc(100vh-150px)] max-w-[92vw] object-contain"
               />
@@ -921,6 +970,9 @@ export function PinchZoomLightbox({
                   : resolutionState === "loading"
                   ? "LOADING FULL RES…"
                   : "1800PX PREVIEW"}
+                {decodedDims
+                  ? ` · ${decodedDims.width} × ${decodedDims.height}`
+                  : ""}
               </span>
 
               <span className={`border px-2 py-0.5 ${divider}`}>
@@ -985,7 +1037,7 @@ export function PinchZoomLightbox({
 
               {vaultOnline ? (
                 <a
-                  href={photo.originalUrl}
+                  href={getResolvedOriginalUrl(photo)}
                   download={photo.originalFilename || true}
                   className={`border px-3 py-1 uppercase tracking-[0.1em] transition-colors ${divider} hover:opacity-80`}
                 >

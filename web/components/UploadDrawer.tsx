@@ -211,7 +211,7 @@ export function UploadDrawer({
             onClick={() => {
               if (!isUploading) onClose();
             }}
-            className="fixed inset-0 bg-[#111811]/30 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
           />
 
           {/* Matte Slide-Over Panel */}
@@ -223,11 +223,11 @@ export function UploadDrawer({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 320, damping: 34, mass: 0.85 }}
-            className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[rgba(17,24,17,0.14)] bg-[#FAF7F0] text-[#111811]"
+            className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
           >
-            <header className="flex items-center justify-between border-b border-[rgba(17,24,17,0.12)] px-6 py-4">
+            <header className="flex items-center justify-between border-b border-[var(--border-hairline)] px-6 py-4">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6B6A64]">
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--ink-muted)]">
                   Local Vault Ingestion
                 </p>
                 <h2 className="mt-1 text-base font-medium tracking-[-0.01em]">
@@ -238,7 +238,7 @@ export function UploadDrawer({
                 type="button"
                 disabled={isUploading}
                 onClick={onClose}
-                className="cursor-pointer border border-[rgba(17,24,17,0.16)] px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.1em] hover:border-[#111811] disabled:opacity-40"
+                className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.1em] hover:border-[var(--ink-primary)] disabled:opacity-40"
               >
                 Close [Esc]
               </button>
@@ -246,7 +246,7 @@ export function UploadDrawer({
 
             <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
               {isMockMode && (
-                <div className="border border-[rgba(17,24,17,0.16)] bg-[#F2EDE1] px-4 py-3 font-mono text-[11px] text-[#6B6A64]">
+                <div className="border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-3 font-mono text-[11px] text-[var(--ink-muted)]">
                   Running in local preview mock mode (`NEXT_PUBLIC_USE_MOCK=true`).
                   Start the Pi FastAPI server to ingest originals into `/var/lib/photo-vault`.
                 </div>
@@ -271,8 +271,8 @@ export function UploadDrawer({
                 }}
                 className={`cursor-pointer border border-dashed px-5 py-8 text-center transition-colors ${
                   isDragging
-                    ? "border-[#111811] bg-[#EFEAE0]"
-                    : "border-[rgba(17,24,17,0.24)] hover:border-[#111811]"
+                    ? "border-[var(--ink-primary)] bg-[var(--bg-elevated)]"
+                    : "border-[var(--border-hairline)] hover:border-[var(--ink-primary)]"
                 }`}
               >
                 <input
@@ -291,17 +291,17 @@ export function UploadDrawer({
                 <p className="text-sm font-medium tracking-[-0.01em]">
                   Drop DSLR frames or browse files
                 </p>
-                <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#6B6A64]">
+                <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
                   JPEG · PNG · TIFF · WEBP · NIKON .NEF RAW
                 </p>
               </div>
 
               {/* Metadata Controls */}
-              <div className="space-y-4 border-t border-[rgba(17,24,17,0.12)] pt-5">
+              <div className="space-y-4 border-t border-[var(--border-hairline)] pt-5">
                 <div>
                   <label
                     htmlFor="upload-album-select"
-                    className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#6B6A64]"
+                    className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]"
                   >
                     Album
                   </label>
@@ -310,7 +310,7 @@ export function UploadDrawer({
                     value={selectedAlbum}
                     disabled={isUploading}
                     onChange={(e) => setSelectedAlbum(e.target.value)}
-                    className="mt-1.5 w-full border border-[rgba(17,24,17,0.18)] bg-[#FAF7F0] px-3 py-2 font-mono text-xs text-[#111811] focus:border-[#111811] focus:outline-none"
+                    className="mt-1.5 w-full border border-[var(--border-hairline)] bg-[var(--bg-paper)] px-3 py-2 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
                   >
                     {albumOptions.map((alb) => (
                       <option key={alb} value={alb}>
@@ -325,7 +325,7 @@ export function UploadDrawer({
                   <div>
                     <label
                       htmlFor="upload-custom-album"
-                      className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#6B6A64]"
+                      className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]"
                     >
                       New Album Name
                     </label>
@@ -336,7 +336,7 @@ export function UploadDrawer({
                       disabled={isUploading}
                       onChange={(e) => setCustomAlbum(e.target.value)}
                       placeholder="e.g. Monsoon Studies"
-                      className="mt-1.5 w-full border border-[rgba(17,24,17,0.18)] bg-[#FAF7F0] px-3 py-2 text-sm text-[#111811] placeholder:text-[#6B6A64]/60 focus:border-[#111811] focus:outline-none"
+                      className="mt-1.5 w-full border border-[var(--border-hairline)] bg-[var(--bg-paper)] px-3 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/60 focus:border-[var(--ink-primary)] focus:outline-none"
                     />
                   </div>
                 )}
@@ -345,7 +345,7 @@ export function UploadDrawer({
                   <div>
                     <label
                       htmlFor="upload-single-title"
-                      className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#6B6A64]"
+                      className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]"
                     >
                       Plate Title (Optional)
                     </label>
@@ -356,28 +356,28 @@ export function UploadDrawer({
                       disabled={isUploading}
                       onChange={(e) => setSingleTitle(e.target.value)}
                       placeholder="Defaults to filename"
-                      className="mt-1.5 w-full border border-[rgba(17,24,17,0.18)] bg-[#FAF7F0] px-3 py-2 text-sm text-[#111811] placeholder:text-[#6B6A64]/60 focus:border-[#111811] focus:outline-none"
+                      className="mt-1.5 w-full border border-[var(--border-hairline)] bg-[var(--bg-paper)] px-3 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/60 focus:border-[var(--ink-primary)] focus:outline-none"
                     />
                   </div>
                 )}
 
-                <label className="flex cursor-pointer items-center justify-between border border-[rgba(17,24,17,0.12)] px-3.5 py-2.5">
+                <label className="flex cursor-pointer items-center justify-between border border-[var(--border-hairline)] px-3.5 py-2.5">
                   <span className="font-mono text-[11px] uppercase tracking-[0.1em]">
-                    Feature in Hero Orbit
+                    Feature in Contact Roller
                   </span>
                   <input
                     type="checkbox"
                     checked={featured}
                     disabled={isUploading}
                     onChange={(e) => setFeatured(e.target.checked)}
-                    className="h-4 w-4 accent-[#111811]"
+                    className="h-4 w-4 accent-[var(--ink-primary)]"
                   />
                 </label>
 
                 <div>
                   <label
                     htmlFor="upload-pin-input"
-                    className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#6B6A64]"
+                    className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]"
                   >
                     Vault Upload PIN (Session Saved)
                   </label>
@@ -389,21 +389,21 @@ export function UploadDrawer({
                     disabled={isUploading}
                     onChange={(e) => setPin(e.target.value)}
                     placeholder="Enter PIN"
-                    className="mt-1.5 w-full border border-[rgba(17,24,17,0.18)] bg-[#FAF7F0] px-3 py-2 font-mono text-xs tracking-[0.2em] text-[#111811] focus:border-[#111811] focus:outline-none"
+                    className="mt-1.5 w-full border border-[var(--border-hairline)] bg-[var(--bg-paper)] px-3 py-2 font-mono text-xs tracking-[0.2em] text-[var(--ink-primary)] focus:border-[var(--ink-primary)] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Per-File Queue */}
               {queue.length > 0 && (
-                <div className="space-y-3 border-t border-[rgba(17,24,17,0.12)] pt-5">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[#6B6A64]">
+                <div className="space-y-3 border-t border-[var(--border-hairline)] pt-5">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]">
                     <span>Queue ({queue.length})</span>
                     {queue.some((q) => q.status === "done") && !isUploading && (
                       <button
                         type="button"
                         onClick={clearCompleted}
-                        className="cursor-pointer underline hover:text-[#111811]"
+                        className="cursor-pointer underline hover:text-[var(--ink-primary)]"
                       >
                         Clear Done
                       </button>
@@ -414,13 +414,13 @@ export function UploadDrawer({
                     {queue.map((item) => (
                       <li
                         key={item.key}
-                        className="border border-[rgba(17,24,17,0.12)] px-3 py-2.5"
+                        className="border border-[var(--border-hairline)] px-3 py-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-medium">
                             {item.file.name}
                           </span>
-                          <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-[#6B6A64]">
+                          <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
                             <span>{formatBytes(item.file.size)}</span>
                             <span className="uppercase">
                               {item.status === "uploading"
@@ -432,7 +432,7 @@ export function UploadDrawer({
                                 type="button"
                                 onClick={() => removeQueueItem(item.key)}
                                 aria-label={`Remove ${item.file.name}`}
-                                className="cursor-pointer px-1 hover:text-[#111811]"
+                                className="cursor-pointer px-1 hover:text-[var(--ink-primary)]"
                               >
                                 ×
                               </button>
@@ -440,7 +440,7 @@ export function UploadDrawer({
                           </div>
                         </div>
 
-                        <div className="mt-2 h-[2px] w-full overflow-hidden bg-[rgba(17,24,17,0.1)]">
+                        <div className="mt-2 h-[2px] w-full overflow-hidden bg-[var(--border-hairline)]">
                           <motion.div
                             initial={false}
                             animate={{ scaleX: item.progress / 100 }}
@@ -448,14 +448,14 @@ export function UploadDrawer({
                             style={{ transformOrigin: "left center" }}
                             className={`h-full w-full ${
                               item.status === "error"
-                                ? "bg-[#8B2E2E]"
-                                : "bg-[#111811]"
+                                ? "bg-[#A94444]"
+                                : "bg-[var(--ink-primary)]"
                             }`}
                           />
                         </div>
 
                         {item.error && (
-                          <p className="mt-1.5 font-mono text-[10px] text-[#8B2E2E]">
+                          <p className="mt-1.5 font-mono text-[10px] text-[#A94444]">
                             {item.error}
                           </p>
                         )}
@@ -466,18 +466,18 @@ export function UploadDrawer({
               )}
 
               {bannerError && (
-                <p className="border border-[#8B2E2E]/40 px-3 py-2 font-mono text-[11px] text-[#8B2E2E]">
+                <p className="border border-[#A94444]/40 px-3 py-2 font-mono text-[11px] text-[#A94444]">
                   {bannerError}
                 </p>
               )}
             </div>
 
-            <footer className="border-t border-[rgba(17,24,17,0.12)] px-6 py-4">
+            <footer className="border-t border-[var(--border-hairline)] px-6 py-4">
               <button
                 type="button"
                 disabled={isUploading || queue.length === 0}
                 onClick={() => void handleStartUpload()}
-                className="w-full cursor-pointer border border-[#111811] bg-[#111811] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#FAF7F0] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-full cursor-pointer border border-[var(--ink-primary)] bg-[var(--ink-primary)] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--bg-paper)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isUploading
                   ? "Streaming to Pi Vault…"

@@ -10,8 +10,18 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "LIGHT & GRAIN — Personal DSLR Photographic Archive",
   description:
-    "Matte editorial photography monograph and Nikon D3000 archive served from an always-on Raspberry Pi 4 edge media node.",
+    "Matte editorial photography monograph and Nikon D3000 archive served locally on Raspberry Pi 4.",
 };
+
+const THEME_INIT_SCRIPT = `(() => {
+  try {
+    const stored = localStorage.getItem("photocol-theme");
+    const theme = stored === "dark" || stored === "light"
+      ? stored
+      : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {}
+})();`;
 
 export default function RootLayout({
   children,
@@ -19,8 +29,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#FAF7F0] text-[#111811] antialiased selection:bg-[#111811] selection:text-[#FAF7F0]">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--bg-paper)] text-[var(--ink-primary)] antialiased">
         <div
           aria-hidden="true"
           className="paper-grain pointer-events-none fixed inset-0 z-0"

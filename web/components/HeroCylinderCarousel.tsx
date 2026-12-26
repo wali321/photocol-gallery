@@ -48,12 +48,7 @@ export function HeroCylinderCarousel({
       else restList.push(p);
     }
 
-    const ordered =
-      featuredList.length >= 3
-        ? [...featuredList, ...restList]
-        : [...featuredList, ...restList];
-
-    return ordered.slice(0, SLOT_COUNT);
+    return [...featuredList, ...restList].slice(0, SLOT_COUNT);
   }, [photos, fallbackPhotos]);
 
   const slots = useMemo(() => {
@@ -71,7 +66,7 @@ export function HeroCylinderCarousel({
     cardWidth: 232,
     cardHeight: 310,
     gap: 18,
-    perspective: 900,
+    perspective: 1400,
   });
   const [frontIndex, setFrontIndex] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -115,21 +110,21 @@ export function HeroCylinderCarousel({
           cardWidth: 232,
           cardHeight: 310,
           gap: 18,
-          perspective: 900,
+          perspective: 1400,
         });
       } else if (w >= 720) {
         setDimensions({
           cardWidth: 192,
           cardHeight: 260,
           gap: 14,
-          perspective: 780,
+          perspective: 1100,
         });
       } else {
         setDimensions({
           cardWidth: 148,
           cardHeight: 204,
           gap: 10,
-          perspective: 640,
+          perspective: 820,
         });
       }
     };
@@ -248,7 +243,6 @@ export function HeroCylinderCarousel({
       Math.abs(e.clientX - pointerStartXRef.current)
     );
 
-    // Concave inner back wall: dragging right decreases rotateY so visible plates follow cursor right
     const degDelta = -dx * 0.22;
     angleRef.current += degDelta;
     velocityRef.current = (degDelta / dt) * 0.72;
@@ -290,23 +284,26 @@ export function HeroCylinderCarousel({
 
   return (
     <section
-      aria-label="Featured photographs in concave 3D wrap-around archive slider"
-      className="w-full pt-8 md:pt-10"
+      id="featured-roller"
+      aria-label="Featured Contact Roller"
+      className="w-full pt-12 md:pt-16"
     >
-      {/* Monograph Title Header */}
-      <div className="mx-auto mb-4 flex max-w-[1440px] flex-col items-center px-4 text-center md:px-10">
-        <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#6B6A64] sm:text-[11px]">
-          Nikon D3000 · Selected Plates
-        </p>
-        <h1 className="mt-2 text-4xl font-medium tracking-[-0.035em] text-[#111811] sm:text-5xl lg:text-[60px] lg:leading-[1.04]">
-          LIGHT &amp; GRAIN
-        </h1>
-        <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.26em] text-[#6B6A64]">
-          Photographic Archive
+      {/* Dedicated Section Header */}
+      <div className="mx-auto mb-5 flex max-w-[1440px] flex-wrap items-end justify-between gap-4 px-4 md:px-10">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[var(--ink-muted)]">
+            02 · Curated Sequence
+          </p>
+          <h2 className="mt-1.5 text-2xl font-medium tracking-[-0.02em] text-[var(--ink-primary)] sm:text-3xl">
+            Featured Contact Roller
+          </h2>
+        </div>
+        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]">
+          Drag to Scrub · Click Plate to Inspect
         </p>
       </div>
 
-      {/* Full-Bleed Concave Inside-Cylinder Perspective Stage */}
+      {/* Full-Bleed Concave 3D Cylindrical Roller */}
       <div
         ref={stageRef}
         role="region"
@@ -327,9 +324,9 @@ export function HeroCylinderCarousel({
         style={{
           perspective: `${dimensions.perspective}px`,
           perspectiveOrigin: "50% 50%",
-          height: `${dimensions.cardHeight + 84}px`,
+          height: `${dimensions.cardHeight + 80}px`,
         }}
-        className="relative flex w-full cursor-grab touch-pan-y select-none items-center justify-center overflow-hidden bg-[#FAF7F0] active:cursor-grabbing focus:outline-none"
+        className="relative flex w-full cursor-grab touch-pan-y select-none items-center justify-center overflow-hidden bg-[var(--bg-paper)] active:cursor-grabbing focus:outline-none"
       >
         <div
           ref={ringRef}
@@ -363,7 +360,7 @@ export function HeroCylinderCarousel({
                   transform: `rotateY(${slotAngle}deg) translate3d(0, 0, ${-radiusPx}px)`,
                   backfaceVisibility: "hidden",
                   backgroundColor: photo.dominantColor,
-                  boxShadow: "0 14px 32px rgba(17, 24, 17, 0.10)",
+                  boxShadow: "0 14px 32px rgba(0, 0, 0, 0.14)",
                 }}
                 className="absolute left-0 top-0 cursor-pointer overflow-hidden rounded-2xl focus:outline-none"
               >
@@ -383,9 +380,9 @@ export function HeroCylinderCarousel({
 
       {/* Archival Plate Telemetry & Stepper Strip */}
       <div className="mx-auto mt-1 max-w-[1440px] px-4 md:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[rgba(17,24,17,0.12)] py-3 font-mono text-[11px] tracking-[0.04em] text-[#6B6A64]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--border-hairline)] py-3 font-mono text-[11px] tracking-[0.04em] text-[var(--ink-muted)]">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="shrink-0 text-[#111811]">
+            <span className="shrink-0 text-[var(--ink-primary)]">
               {String(displayIndex + 1).padStart(2, "0")} /{" "}
               {String(uniquePool.length).padStart(2, "0")}
             </span>
@@ -401,7 +398,7 @@ export function HeroCylinderCarousel({
               type="button"
               onClick={() => stepCarousel(-1)}
               aria-label="Previous featured plate"
-              className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
+              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-0.5 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
             >
               ←
             </button>
@@ -409,7 +406,7 @@ export function HeroCylinderCarousel({
               type="button"
               onClick={() => stepCarousel(1)}
               aria-label="Next featured plate"
-              className="cursor-pointer border border-[rgba(17,24,17,0.18)] px-2.5 py-0.5 text-[#111811] transition-colors hover:border-[#111811]"
+              className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-0.5 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
             >
               →
             </button>

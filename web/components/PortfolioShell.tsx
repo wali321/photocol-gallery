@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { InteractiveGallery } from "@/components/InteractiveGallery";
+import { EditorialHero } from "@/components/EditorialHero";
 import { HeroCylinderCarousel } from "@/components/HeroCylinderCarousel";
+import { InteractiveGallery } from "@/components/InteractiveGallery";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
+import { ScrollProgressBar } from "@/components/ScrollProgressBar";
 import { UploadDrawer } from "@/components/UploadDrawer";
 import {
   deletePhoto,
@@ -23,6 +25,8 @@ interface PortfolioShellProps {
   initialHealth: HealthStatus;
   initialNextCursor: string | null;
 }
+
+type ThemeMode = "light" | "dark";
 
 export function PortfolioShell({
   initialFeatured,
@@ -48,6 +52,27 @@ export function PortfolioShell({
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>("light");
+
+  // Sync theme state from DOM dataset bootstrapped in layout.tsx
+  useEffect(() => {
+    const current =
+      document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    setTheme(current);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem("photocol-theme", next);
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
 
   const refreshArchive = useCallback(
     async (albumOverride?: string, lensOverride?: string) => {
@@ -78,10 +103,10 @@ export function PortfolioShell({
     void refreshArchive("All", "All");
   }, [forcedMock, refreshArchive]);
 
-  // Global 'U' keyboard shortcut to open Upload Drawer when no modal/input is active
+  // Global keyboard shortcuts: 'U' for Upload Drawer, 'T' for Darkroom Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (selectedPhoto || uploadOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -91,14 +116,22 @@ export function PortfolioShell({
       ) {
         return;
       }
-      if ((e.key === "u" || e.key === "U") && !e.metaKey && !e.ctrlKey) {
+
+      if ((e.key === "t" || e.key === "T") && !selectedPhoto) {
+        e.preventDefault();
+        toggleTheme();
+        return;
+      }
+
+      if (selectedPhoto || uploadOpen) return;
+      if (e.key === "u" || e.key === "U") {
         e.preventDefault();
         setUploadOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedPhoto, uploadOpen]);
+  }, [selectedPhoto, uploadOpen, toggleTheme]);
 
   const applyFilter = useCallback(async (album: string, lens: string) => {
     const res = await fetchPhotos({
@@ -197,27 +230,37 @@ export function PortfolioShell({
   }, [isMockActive, health.status, health.disk_free_gb]);
 
   return (
-    <div className="min-h-screen bg-[#FAF7F0] text-[#111811]">
+    <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--ink-primary)]">
+      <ScrollProgressBar />
+
       {/* Editorial Top Bar */}
-      <header className="mx-auto flex max-w-[1440px] items-center justify-between border-b border-[rgba(17,24,17,0.12)] px-4 py-4 md:px-10">
+      <header className="mx-auto flex max-w-[1440px] items-center justify-between border-b border-[var(--border-hairline)] px-4 py-4 md:px-10">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-medium tracking-[0.16em] text-[#111811]">
+          <span className="text-xs font-medium tracking-[0.16em] text-[var(--ink-primary)]">
             MONOGRAPH 01
           </span>
-          <span className="hidden font-mono text-[11px] text-[#6B6A64] sm:inline">
+          <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] sm:inline">
             / NIKON D3000 ARCHIVE
           </span>
         </div>
 
-        <div className="flex items-center gap-4 font-mono text-[10px] uppercase tracking-[0.14em] text-[#6B6A64]">
-          <span aria-live="polite" className="hidden md:inline">
+        <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          <span aria-live="polite" className="hidden lg:inline">
             {statusText}
           </span>
           <span className="hidden sm:inline">{health.total_photos} PLATES</span>
           <button
             type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle Darkroom Mode"
+            className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+          >
+            {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
+          </button>
+          <button
+            type="button"
             onClick={() => setUploadOpen(true)}
-            className="cursor-pointer border border-[rgba(17,24,17,0.2)] px-2.5 py-1 text-[#111811] transition-colors hover:border-[#111811]"
+            className="cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
           >
             Upload [U]
           </button>
@@ -225,13 +268,18 @@ export function PortfolioShell({
       </header>
 
       <main>
+        <EditorialHero
+          totalPhotos={health.total_photos}
+          vaultOnline={health.vault_online}
+        />
+
         <HeroCylinderCarousel
           photos={featured}
           fallbackPhotos={photos}
           onSelectPhoto={setSelectedPhoto}
         />
 
-        <div className="pt-8 md:pt-12">
+        <div className="pt-12 md:pt-16">
           <InteractiveGallery
             photos={photos}
             albums={albums}
@@ -248,7 +296,7 @@ export function PortfolioShell({
         </div>
       </main>
 
-      <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 border-t border-[rgba(17,24,17,0.12)] px-4 py-6 font-mono text-[11px] tracking-[0.04em] text-[#6B6A64] md:px-10">
+      <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 border-t border-[var(--border-hairline)] px-4 py-6 font-mono text-[11px] tracking-[0.04em] text-[var(--ink-muted)] md:px-10">
         <span>LIGHT &amp; GRAIN · PERSONAL DSLR ARCHIVE</span>
         <span>LOCAL VAULT · RASPBERRY PI 4 NODE</span>
       </footer>

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { LayoutGroup, motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { GalleryViewMode, Photo } from "@/types/photo";
 
 interface InteractiveGalleryProps {
@@ -51,36 +51,76 @@ function useColumnCount(): number {
 
 interface GalleryPlateProps {
   photo: Photo;
+  index: number;
   mode: GalleryViewMode;
   hoveredId: string | null;
+  reducedMotion: boolean;
   onHoverChange: (id: string | null) => void;
   onSelect: (photo: Photo) => void;
 }
 
 function GalleryPlate({
   photo,
+  index,
   mode,
   hoveredId,
+  reducedMotion,
   onHoverChange,
   onSelect,
 }: GalleryPlateProps) {
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [revealed, setRevealed] = useState(reducedMotion);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setRevealed(true);
+      return;
+    }
+    const el = cardRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setRevealed(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.08, rootMargin: "40px 0px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reducedMotion]);
+
   const isActive = hoveredId === photo.id;
   const isDimmed = hoveredId !== null && hoveredId !== photo.id;
-
+  const staggerDelay = reducedMotion ? 0 : (index % 6) * 0.045;
   const filmstripHeight = "min(56vh, 520px)";
 
   return (
     <motion.article
+      ref={cardRef}
       layout
       layoutId={`plate-shell-${photo.id}`}
-      transition={MORPH_TRANSITION}
+      transition={{
+        layout: MORPH_TRANSITION,
+        opacity: { duration: 0.42, delay: revealed ? staggerDelay : 0, ease: "easeOut" },
+        y: { duration: 0.45, delay: revealed ? staggerDelay : 0, ease: [0.22, 1, 0.36, 1] },
+        scale: { duration: 0.45, delay: revealed ? staggerDelay : 0, ease: [0.22, 1, 0.36, 1] },
+      }}
+      initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
       animate={{
-        scale: isActive ? 1.018 : 1,
-        opacity: isDimmed ? 0.7 : 1,
+        opacity: !revealed ? 0 : isDimmed ? 0.68 : 1,
+        y: revealed ? 0 : 18,
+        scale: revealed ? 1 : 0.985,
       }}
       className={
         mode === "filmstrip"
-          ? "shrink-0 snap-center flex flex-col justify-end"
+          ? "flex shrink-0 snap-center flex-col justify-end"
           : "w-full"
       }
     >
@@ -110,20 +150,70 @@ function GalleryPlate({
             alt={photo.title}
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover"
+            style={{
+              transform: isActive && !reducedMotion ? "scale(1.035)" : "scale(1)",
+            }}
+            className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
           />
+
+          {/* Animated 1px Corner Crop-Marks (L-Brackets) */}
+          <div
+            aria-hidden="true"
+            style={{ opacity: isActive ? 1 : 0 }}
+            className="pointer-events-none absolute inset-2.5 transition-opacity duration-200"
+          >
+            <span
+              style={{
+                transform: isActive ? "translate3d(0,0,0)" : "translate3d(-4px,-4px,0)",
+              }}
+              className="absolute left-0 top-0 h-3 w-3 border-l border-t border-[#FAF7F0] transition-transform duration-300"
+            />
+            <span
+              style={{
+                transform: isActive ? "translate3d(0,0,0)" : "translate3d(4px,-4px,0)",
+              }}
+              className="absolute right-0 top-0 h-3 w-3 border-r border-t border-[#FAF7F0] transition-transform duration-300"
+            />
+            <span
+              style={{
+                transform: isActive ? "translate3d(0,0,0)" : "translate3d(-4px,4px,0)",
+              }}
+              className="absolute bottom-0 left-0 h-3 w-3 border-b border-l border-[#FAF7F0] transition-transform duration-300"
+            />
+            <span
+              style={{
+                transform: isActive ? "translate3d(0,0,0)" : "translate3d(4px,4px,0)",
+              }}
+              className="absolute bottom-0 right-0 h-3 w-3 border-b border-r border-[#FAF7F0] transition-transform duration-300"
+            />
+          </div>
+
+          {/* Slide-Up EXIF Telemetry Bar */}
+          <div
+            aria-hidden="true"
+            style={{
+              opacity: isActive ? 1 : 0,
+              transform: isActive ? "translate3d(0, 0, 0)" : "translate3d(0, 10px, 0)",
+            }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#0D0E0D]/80 px-3 py-2 font-mono text-[10px] tracking-[0.06em] text-[#EDEAE2] backdrop-blur-xs transition-[opacity,transform] duration-250 ease-out"
+          >
+            <span className="block truncate">
+              {photo.exif.aperture} · {photo.exif.shutter} · ISO {photo.exif.iso} ·{" "}
+              {photo.exif.focalLength}
+            </span>
+          </div>
         </motion.div>
 
         <div className="mt-2.5 flex items-baseline justify-between gap-3">
-          <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-[#111811]">
+          <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-[var(--ink-primary)]">
             {photo.title}
           </h3>
-          <span className="shrink-0 font-mono text-[10px] tracking-[0.04em] text-[#6B6A64]">
+          <span className="shrink-0 font-mono text-[10px] tracking-[0.04em] text-[var(--ink-muted)]">
             {photo.exif.focalLength} · {photo.exif.aperture}
           </span>
         </div>
 
-        <p className="mt-0.5 truncate font-mono text-[10px] tracking-[0.04em] text-[#6B6A64]">
+        <p className="mt-0.5 truncate font-mono text-[10px] tracking-[0.04em] text-[var(--ink-muted)]">
           {photo.album} · {photo.exif.shutter} · ISO {photo.exif.iso}
         </p>
       </button>
@@ -144,15 +234,15 @@ export function InteractiveGallery({
   loadingMore = false,
   onLoadMore,
 }: InteractiveGalleryProps) {
+  const reducedMotion = Boolean(useReducedMotion());
   const [viewMode, setViewMode] = useState<GalleryViewMode>("masonry");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const columnCount = useColumnCount();
 
   const albumTabs = useMemo(() => {
-    const merged = Array.from(
+    return Array.from(
       new Set(["All", ...albums.filter((a) => a.toLowerCase() !== "all")])
     );
-    return merged;
   }, [albums]);
 
   const lensTabs = useMemo(() => {
@@ -171,7 +261,6 @@ export function InteractiveGallery({
     }));
   }, [lenses]);
 
-  // Distribute photos across columns by balancing accumulated inverse aspect ratios
   const columns = useMemo(() => {
     const buckets: Photo[][] = Array.from({ length: columnCount }, () => []);
     const heights = new Array<number>(columnCount).fill(0);
@@ -192,16 +281,17 @@ export function InteractiveGallery({
 
   return (
     <section
+      id="archive-gallery"
       aria-label="Photographic Archive Gallery"
       className="mx-auto max-w-[1440px] px-4 pb-24 md:px-10"
     >
       {/* Sticky Archival Filter Bar */}
-      <div className="sticky top-0 z-30 -mx-4 mb-10 border-b border-[rgba(17,24,17,0.12)] bg-[#FAF7F0]/95 px-4 py-3.5 backdrop-blur-xs md:-mx-10 md:px-10">
+      <div className="sticky top-0 z-30 -mx-4 mb-10 border-b border-[var(--border-hairline)] bg-[var(--bg-paper-translucent)] px-4 py-3.5 backdrop-blur-xs md:-mx-10 md:px-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Album Tabs */}
+          {/* Album Tabs with Gliding Indicator Pill */}
           <nav
             aria-label="Filter by album"
-            className="flex flex-wrap items-center gap-x-5 gap-y-2"
+            className="flex flex-wrap items-center gap-1.5"
           >
             {albumTabs.map((album) => {
               const selected =
@@ -211,20 +301,20 @@ export function InteractiveGallery({
                   key={album}
                   type="button"
                   onClick={() => onAlbumChange(album)}
-                  className={`relative cursor-pointer pb-1 text-xs font-medium tracking-[0.04em] transition-colors ${
+                  className={`relative cursor-pointer px-3 py-1 text-xs font-medium tracking-[0.04em] transition-colors ${
                     selected
-                      ? "text-[#111811]"
-                      : "text-[#6B6A64] hover:text-[#111811]"
+                      ? "text-[var(--bg-paper)]"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
-                  {album}
                   {selected && (
                     <motion.span
-                      layoutId="active-album-underline"
+                      layoutId="active-album-pill"
                       transition={MORPH_TRANSITION}
-                      className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[#111811]"
+                      className="absolute inset-0 bg-[var(--ink-primary)]"
                     />
                   )}
+                  <span className="relative z-10">{album}</span>
                 </button>
               );
             })}
@@ -234,7 +324,7 @@ export function InteractiveGallery({
           <div className="flex flex-wrap items-center gap-6">
             <div
               aria-label="Filter by lens"
-              className="flex items-center gap-4 border-l border-[rgba(17,24,17,0.12)] pl-4"
+              className="flex items-center gap-4 border-l border-[var(--border-hairline)] pl-4"
             >
               {lensTabs.map((lens) => {
                 const selected =
@@ -246,8 +336,8 @@ export function InteractiveGallery({
                     onClick={() => onLensChange(lens.value)}
                     className={`relative cursor-pointer pb-1 font-mono text-[11px] tracking-[0.03em] transition-colors ${
                       selected
-                        ? "text-[#111811]"
-                        : "text-[#6B6A64] hover:text-[#111811]"
+                        ? "text-[var(--ink-primary)]"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
                     {lens.label}
@@ -255,7 +345,7 @@ export function InteractiveGallery({
                       <motion.span
                         layoutId="active-lens-underline"
                         transition={MORPH_TRANSITION}
-                        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[#111811]"
+                        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[var(--ink-primary)]"
                       />
                     )}
                   </button>
@@ -266,7 +356,7 @@ export function InteractiveGallery({
             <div
               role="group"
               aria-label="Gallery view mode"
-              className="flex items-center gap-4 border-l border-[rgba(17,24,17,0.12)] pl-4"
+              className="flex items-center gap-4 border-l border-[var(--border-hairline)] pl-4"
             >
               {(["masonry", "filmstrip"] as const).map((mode) => {
                 const selected = viewMode === mode;
@@ -277,8 +367,8 @@ export function InteractiveGallery({
                     onClick={() => setViewMode(mode)}
                     className={`relative cursor-pointer pb-1 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                       selected
-                        ? "text-[#111811]"
-                        : "text-[#6B6A64] hover:text-[#111811]"
+                        ? "text-[var(--ink-primary)]"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
                     {mode === "masonry" ? "Grid" : "Filmstrip"}
@@ -286,7 +376,7 @@ export function InteractiveGallery({
                       <motion.span
                         layoutId="active-viewmode-underline"
                         transition={MORPH_TRANSITION}
-                        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[#111811]"
+                        className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-[var(--ink-primary)]"
                       />
                     )}
                   </button>
@@ -299,8 +389,8 @@ export function InteractiveGallery({
 
       {/* Empty state */}
       {photos.length === 0 ? (
-        <div className="border-y border-[rgba(17,24,17,0.12)] py-20 text-center">
-          <p className="font-mono text-xs uppercase tracking-[0.16em] text-[#6B6A64]">
+        <div className="border-y border-[var(--border-hairline)] py-20 text-center">
+          <p className="font-mono text-xs uppercase tracking-[0.16em] text-[var(--ink-muted)]">
             No plates match the current filter.
           </p>
         </div>
@@ -313,12 +403,14 @@ export function InteractiveGallery({
                   key={colIdx}
                   className="flex min-w-0 flex-1 flex-col gap-9 md:gap-11"
                 >
-                  {colPhotos.map((photo) => (
+                  {colPhotos.map((photo, rowIdx) => (
                     <GalleryPlate
                       key={photo.id}
                       photo={photo}
+                      index={colIdx + rowIdx * columnCount}
                       mode="masonry"
                       hoveredId={hoveredId}
+                      reducedMotion={reducedMotion}
                       onHoverChange={setHoveredId}
                       onSelect={onSelectPhoto}
                     />
@@ -328,12 +420,14 @@ export function InteractiveGallery({
             </div>
           ) : (
             <div className="filmstrip-scroll flex snap-x snap-mandatory items-end gap-8 overflow-x-auto pb-8 pt-2">
-              {photos.map((photo) => (
+              {photos.map((photo, idx) => (
                 <GalleryPlate
                   key={photo.id}
                   photo={photo}
+                  index={idx}
                   mode="filmstrip"
                   hoveredId={hoveredId}
+                  reducedMotion={reducedMotion}
                   onHoverChange={setHoveredId}
                   onSelect={onSelectPhoto}
                 />
@@ -344,12 +438,12 @@ export function InteractiveGallery({
       )}
 
       {hasMore && onLoadMore && (
-        <div className="mt-14 flex justify-center border-t border-[rgba(17,24,17,0.12)] pt-8">
+        <div className="mt-14 flex justify-center border-t border-[var(--border-hairline)] pt-8">
           <button
             type="button"
             onClick={onLoadMore}
             disabled={loadingMore}
-            className="cursor-pointer border border-[rgba(17,24,17,0.2)] px-6 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#111811] transition-colors hover:border-[#111811] disabled:opacity-50"
+            className="cursor-pointer border border-[var(--border-hairline)] px-6 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] disabled:opacity-50"
           >
             {loadingMore ? "Loading Plates…" : "Load More Plates"}
           </button>
