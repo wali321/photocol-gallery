@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import sqlite3
+import time
 import uuid
 import zipfile
 from collections.abc import Iterator
@@ -27,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import ExifTags, Image, ImageDraw, ImageOps
@@ -49,6 +50,11 @@ PHOTO_ID_RE = re.compile(r"^[a-f0-9]{12}$")
 IMMUTABLE_CACHE_HEADERS = {
     "Cache-Control": "public, max-age=31536000, immutable",
 }
+PRIVATE_NO_STORE_HEADERS = {
+    "Cache-Control": "private, no-store",
+}
+PRIVATE_COOKIE_NAME = "photocol_private_session"
+PRIVATE_SESSION_TTL = 43200  # 12 hours
 RASTER_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 RAW_EXTENSIONS = {".nef", ".cr2", ".cr3", ".arw", ".raf", ".dng", ".orf", ".rw2"}
 ALLOWED_EXTENSIONS = RASTER_EXTENSIONS | RAW_EXTENSIONS
@@ -79,6 +85,7 @@ def get_settings() -> dict[str, Any]:
     vault_dir = Path(os.getenv("VAULT_DIR", "/var/lib/photo-vault"))
     db_path = Path(os.getenv("DB_PATH", str(vault_dir / "gallery.db")))
     upload_pin = os.getenv("UPLOAD_PIN", "1234").strip()
+    private_password = os.getenv("PRIVATE_GALLERY_PASSWORD", "").strip() or upload_pin
     public_base = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
     allowed_origins_raw = os.getenv(
         "ALLOWED_ORIGINS",
@@ -93,6 +100,7 @@ def get_settings() -> dict[str, Any]:
         "vault_dir": vault_dir,
         "db_path": db_path,
         "upload_pin": upload_pin,
+        "private_password": private_password,
         "public_base": public_base,
         "allowed_origins": allowed_origins,
     }
@@ -118,6 +126,7 @@ def init_db(db_path: Path) -> sqlite3.Connection:
             title TEXT NOT NULL,
             album TEXT NOT NULL,
             is_featured INTEGER NOT NULL DEFAULT 0,
+            is_private INTEGER NOT NULL DEFAULT 0,
             width INTEGER NOT NULL,
             height INTEGER NOT NULL,
             aspect_ratio REAL NOT NULL,
@@ -134,12 +143,21 @@ def init_db(db_path: Path) -> sqlite3.Connection:
         );
         """
     )
+    existing_cols = {
+        str(col["name"]) for col in conn.execute("PRAGMA table_info(photos);").fetchall()
+    }
+    if "is_private" not in existing_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;")
+
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_photos_taken_id ON photos (taken_at DESC, id DESC);"
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_album ON photos (album);")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_photos_featured ON photos (is_featured, taken_at DESC);"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_photos_private ON photos (is_private, taken_at DESC, id DESC);"
     )
     conn.commit()
     return conn
@@ -162,17 +180,61 @@ def verify_upload_pin(x_upload_pin: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing upload PIN")
 
 
+def _sign_private_token(password: str, expires_at: int) -> str:
+    sig = hmac.new(
+        f"photocol-private-v1:{password}".encode("utf-8"),
+        str(expires_at).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{expires_at}.{sig}"
+
+
+def _verify_private_token(token: str | None, password: str) -> bool:
+    if not token or not password or "." not in token:
+        return False
+    exp_part, sig_part = token.split(".", 1)
+    try:
+        expires_at = int(exp_part)
+    except ValueError:
+        return False
+    if expires_at <= int(time.time()):
+        return False
+    expected_token = _sign_private_token(password, expires_at)
+    expected_sig = expected_token.split(".", 1)[1]
+    return hmac.compare_digest(sig_part, expected_sig)
+
+
+def _is_private_authorized(request: Request) -> bool:
+    password = get_settings()["private_password"]
+    if not password:
+        return False
+    cookie_token = request.cookies.get(PRIVATE_COOKIE_NAME)
+    if _verify_private_token(cookie_token, password):
+        return True
+    header_password = request.headers.get("x-private-password")
+    if header_password and hmac.compare_digest(header_password.strip(), password):
+        return True
+    return False
+
+
+def require_private_access(request: Request) -> None:
+    if not _is_private_authorized(request):
+        raise HTTPException(status_code=401, detail="Private gallery is locked")
+
+
 def _media_url(public_base: str, path: str) -> str:
     return f"{public_base}{path}" if public_base else path
 
 
 def row_to_photo(row: sqlite3.Row, public_base: str) -> dict[str, Any]:
     photo_id = row["id"]
+    is_private = bool(row["is_private"]) if "is_private" in row.keys() else False
     return {
         "id": photo_id,
         "title": row["title"],
         "album": row["album"],
         "featured": bool(row["is_featured"]),
+        "private": is_private,
         "width": int(row["width"]),
         "height": int(row["height"]),
         "aspectRatio": float(row["aspect_ratio"]),
@@ -419,6 +481,7 @@ def _process_uploaded_file(
     album: str,
     title: str | None,
     featured: bool,
+    private: bool = False,
 ) -> dict[str, Any]:
     thumb_path = vault_dir / "thumb" / f"{photo_id}.webp"
     preview_path = vault_dir / "preview" / f"{photo_id}.webp"
@@ -466,7 +529,8 @@ def _process_uploaded_file(
     _save_webp_derivative(rgb_img, preview_path, max_edge=1800, quality=86)
 
     clean_album = album.strip() or "Archive"
-    is_featured = 1 if (featured or clean_album.lower() == "featured") else 0
+    is_private = 1 if private else 0
+    is_featured = 0 if is_private else (1 if (featured or clean_album.lower() == "featured") else 0)
 
     return {
         "id": photo_id,
@@ -475,6 +539,7 @@ def _process_uploaded_file(
         "title": _format_title(title, original_filename),
         "album": clean_album,
         "is_featured": is_featured,
+        "is_private": is_private,
         "width": width,
         "height": height,
         "aspect_ratio": aspect_ratio,
@@ -491,16 +556,22 @@ def _process_uploaded_file(
     }
 
 
+class PrivateUnlockPayload(BaseModel):
+    password: str
+
+
 class PhotoPatchPayload(BaseModel):
     title: str | None = None
     album: str | None = None
     featured: bool | None = None
+    private: bool | None = None
 
 
 class BatchUpdatePayload(BaseModel):
     ids: list[str]
     album: str | None = None
     featured: bool | None = None
+    private: bool | None = None
 
 
 class BatchIdsPayload(BaseModel):
@@ -602,10 +673,45 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_initial_settings["allowed_origins"],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/private/status")
+def get_private_status(request: Request) -> dict[str, bool]:
+    return {"unlocked": _is_private_authorized(request)}
+
+
+@app.post("/api/private/unlock")
+def unlock_private_gallery(
+    payload: PrivateUnlockPayload, response: Response
+) -> dict[str, bool]:
+    password = get_settings()["private_password"]
+    if not password:
+        raise HTTPException(status_code=500, detail="Private gallery password not configured")
+    candidate = payload.password.strip()
+    if not candidate or not hmac.compare_digest(candidate, password):
+        raise HTTPException(status_code=401, detail="Invalid private gallery password")
+
+    expires_at = int(time.time()) + PRIVATE_SESSION_TTL
+    token = _sign_private_token(password, expires_at)
+    response.set_cookie(
+        key=PRIVATE_COOKIE_NAME,
+        value=token,
+        max_age=PRIVATE_SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return {"unlocked": True}
+
+
+@app.post("/api/private/lock")
+def lock_private_gallery(response: Response) -> dict[str, bool]:
+    response.delete_cookie(key=PRIVATE_COOKIE_NAME, path="/")
+    return {"unlocked": False}
 
 
 @app.get("/api/health")
@@ -616,7 +722,9 @@ def get_health() -> dict[str, Any]:
 
     conn = _open_db(settings["db_path"])
     try:
-        row = conn.execute("SELECT COUNT(*) AS total FROM photos;").fetchone()
+        row = conn.execute(
+            "SELECT COUNT(*) AS total FROM photos WHERE is_private = 0;"
+        ).fetchone()
         total_photos = int(row["total"]) if row else 0
     finally:
         conn.close()
@@ -633,26 +741,32 @@ def get_health() -> dict[str, Any]:
 
 
 @app.get("/api/featured")
-def get_featured() -> dict[str, Any]:
+def get_featured(
+    limit: int = Query(default=100, ge=1, le=200),
+    strict: bool = Query(default=True),
+) -> dict[str, Any]:
     settings = get_settings()
     conn = _open_db(settings["db_path"])
     try:
         featured_rows = conn.execute(
             """
             SELECT * FROM photos
-            WHERE is_featured = 1
+            WHERE is_featured = 1 AND is_private = 0
             ORDER BY taken_at DESC, id DESC
-            LIMIT 12;
-            """
+            LIMIT ?;
+            """,
+            (limit,),
         ).fetchall()
 
-        if len(featured_rows) < 8:
+        if not strict and len(featured_rows) < 8:
             rows = conn.execute(
                 """
                 SELECT * FROM photos
+                WHERE is_private = 0
                 ORDER BY is_featured DESC, taken_at DESC, id DESC
-                LIMIT 10;
-                """
+                LIMIT ?;
+                """,
+                (min(limit, 10),),
             ).fetchall()
         else:
             rows = featured_rows
@@ -664,18 +778,27 @@ def get_featured() -> dict[str, Any]:
 
 @app.get("/api/photos")
 def get_photos(
+    request: Request,
     cursor: str | None = Query(default=None),
     limit: int = Query(default=24, ge=1, le=100),
     album: str | None = Query(default=None),
     lens: str | None = Query(default=None),
     camera: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    visibility: str = Query(default="public"),
 ) -> dict[str, Any]:
+    vis = visibility.strip().lower()
+    if vis == "private":
+        require_private_access(request)
+        vis_flag = 1
+    else:
+        vis_flag = 0
+
     settings = get_settings()
     conn = _open_db(settings["db_path"])
     try:
-        where_clauses: list[str] = []
-        params: list[Any] = []
+        where_clauses: list[str] = ["is_private = ?"]
+        params: list[Any] = [vis_flag]
 
         if album and album.lower() != "all":
             where_clauses.append("LOWER(album) = LOWER(?)")
@@ -697,7 +820,7 @@ def get_photos(
             )
             params.extend([needle, needle, needle, needle])
 
-        base_where = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+        base_where = f"WHERE {' AND '.join(where_clauses)}"
 
         total_row = conn.execute(
             f"SELECT COUNT(*) AS total FROM photos {base_where};",
@@ -712,7 +835,7 @@ def get_photos(
             paged_clauses.append("(taken_at < ? OR (taken_at = ? AND id < ?))")
             paged_params.extend([cursor_taken_at, cursor_taken_at, cursor_id])
 
-        paged_where = f"WHERE {' AND '.join(paged_clauses)}" if paged_clauses else ""
+        paged_where = f"WHERE {' AND '.join(paged_clauses)}"
         rows = conn.execute(
             f"""
             SELECT * FROM photos
@@ -732,10 +855,12 @@ def get_photos(
         )
 
         albums_rows = conn.execute(
-            "SELECT DISTINCT album FROM photos ORDER BY album ASC;"
+            "SELECT DISTINCT album FROM photos WHERE is_private = ? ORDER BY album ASC;",
+            (vis_flag,),
         ).fetchall()
         lenses_rows = conn.execute(
-            "SELECT DISTINCT lens FROM photos ORDER BY lens ASC;"
+            "SELECT DISTINCT lens FROM photos WHERE is_private = ? ORDER BY lens ASC;",
+            (vis_flag,),
         ).fetchall()
 
         return {
@@ -755,6 +880,7 @@ async def upload_photos(
     album: str = Form("Archive"),
     title: str | None = Form(None),
     featured: bool = Form(False),
+    private: bool = Form(False),
 ) -> dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
@@ -809,6 +935,7 @@ async def upload_photos(
                     album=album,
                     title=per_file_title,
                     featured=featured,
+                    private=private,
                 )
             except Exception as exc:
                 dest_path.unlink(missing_ok=True)
@@ -821,12 +948,12 @@ async def upload_photos(
                 """
                 INSERT INTO photos (
                     id, original_filename, stored_ext, title, album, is_featured,
-                    width, height, aspect_ratio, orientation, dominant_color,
+                    is_private, width, height, aspect_ratio, orientation, dominant_color,
                     camera, lens, focal_length, aperture, shutter, iso,
                     taken_at, uploaded_at
                 ) VALUES (
                     :id, :original_filename, :stored_ext, :title, :album, :is_featured,
-                    :width, :height, :aspect_ratio, :orientation, :dominant_color,
+                    :is_private, :width, :height, :aspect_ratio, :orientation, :dominant_color,
                     :camera, :lens, :focal_length, :aperture, :shutter, :iso,
                     :taken_at, :uploaded_at
                 );
@@ -858,13 +985,24 @@ def batch_update_photos(payload: BatchUpdatePayload) -> dict[str, int]:
         updates.append("album = ?")
         params.append(clean_album)
 
-    if payload.featured is not None:
-        updates.append("is_featured = ?")
-        params.append(1 if payload.featured else 0)
+    if payload.private is not None:
+        updates.append("is_private = ?")
+        params.append(1 if payload.private else 0)
+        if payload.private:
+            updates.append("is_featured = 0")
+
+    if payload.featured is not None and not payload.private:
+        if payload.featured:
+            updates.append(
+                "is_featured = CASE WHEN is_private = 1 THEN 0 ELSE 1 END"
+            )
+        else:
+            updates.append("is_featured = 0")
 
     if not updates:
         raise HTTPException(
-            status_code=400, detail="Provide at least album or featured to update"
+            status_code=400,
+            detail="Provide at least album, featured, or private to update",
         )
 
     settings = get_settings()
@@ -919,7 +1057,9 @@ def batch_delete_photos(payload: BatchIdsPayload) -> dict[str, int]:
 
 
 @app.post("/api/photos/batch/download")
-def batch_download_photos(payload: BatchIdsPayload) -> StreamingResponse:
+def batch_download_photos(
+    payload: BatchIdsPayload, request: Request
+) -> StreamingResponse:
     ids = _normalize_batch_ids(payload.ids)
     settings = get_settings()
     vault_dir: Path = settings["vault_dir"]
@@ -928,7 +1068,7 @@ def batch_download_photos(payload: BatchIdsPayload) -> StreamingResponse:
         placeholders = ",".join("?" for _ in ids)
         rows = conn.execute(
             f"""
-            SELECT id, original_filename, stored_ext
+            SELECT id, original_filename, stored_ext, is_private
             FROM photos
             WHERE id IN ({placeholders})
             ORDER BY taken_at DESC, id DESC;
@@ -940,6 +1080,10 @@ def batch_download_photos(payload: BatchIdsPayload) -> StreamingResponse:
 
     if not rows:
         raise HTTPException(status_code=404, detail="No matching photos found")
+
+    includes_private = any(int(row["is_private"]) == 1 for row in rows)
+    if includes_private:
+        require_private_access(request)
 
     used_names: set[str] = set()
     entries: list[tuple[Path, str]] = []
@@ -957,7 +1101,7 @@ def batch_download_photos(payload: BatchIdsPayload) -> StreamingResponse:
         media_type="application/zip",
         headers={
             "Content-Disposition": 'attachment; filename="photocol-selection.zip"',
-            "Cache-Control": "no-store",
+            "Cache-Control": "private, no-store" if includes_private else "no-store",
         },
     )
 
@@ -977,6 +1121,17 @@ def patch_photo(photo_id: str, payload: PhotoPatchPayload) -> dict[str, Any]:
         updates: list[str] = []
         params: list[Any] = []
 
+        next_private = (
+            (1 if payload.private else 0)
+            if payload.private is not None
+            else int(existing["is_private"])
+        )
+
+        if payload.featured is True and next_private == 1:
+            raise HTTPException(
+                status_code=400, detail="Private photos cannot be featured publicly"
+            )
+
         if payload.title is not None:
             clean_title = payload.title.strip()
             if not clean_title:
@@ -991,9 +1146,15 @@ def patch_photo(photo_id: str, payload: PhotoPatchPayload) -> dict[str, Any]:
             updates.append("album = ?")
             params.append(clean_album)
 
+        if payload.private is not None:
+            updates.append("is_private = ?")
+            params.append(next_private)
+            if next_private == 1 and payload.featured is None:
+                updates.append("is_featured = 0")
+
         if payload.featured is not None:
             updates.append("is_featured = ?")
-            params.append(1 if payload.featured else 0)
+            params.append(0 if next_private == 1 else (1 if payload.featured else 0))
 
         if updates:
             params.append(photo_id)
@@ -1041,42 +1202,61 @@ def delete_photo(photo_id: str) -> dict[str, Any]:
         conn.close()
 
 
+def _is_photo_private(db_path: Path, photo_id: str) -> bool:
+    conn = _open_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT is_private FROM photos WHERE id = ?;", (photo_id,)
+        ).fetchone()
+        return bool(row and int(row["is_private"]) == 1)
+    finally:
+        conn.close()
+
+
 @app.get("/media/thumb/{photo_id}.webp")
-def get_thumb(photo_id: str) -> FileResponse:
+def get_thumb(photo_id: str, request: Request) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
+    is_private = _is_photo_private(settings["db_path"], photo_id)
+    if is_private:
+        require_private_access(request)
+
     file_path = settings["vault_dir"] / "thumb" / f"{photo_id}.webp"
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     return FileResponse(
         path=file_path,
         media_type="image/webp",
-        headers=IMMUTABLE_CACHE_HEADERS,
+        headers=PRIVATE_NO_STORE_HEADERS if is_private else IMMUTABLE_CACHE_HEADERS,
     )
 
 
 @app.get("/media/preview/{photo_id}.webp")
-def get_preview(photo_id: str) -> FileResponse:
+def get_preview(photo_id: str, request: Request) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
+    is_private = _is_photo_private(settings["db_path"], photo_id)
+    if is_private:
+        require_private_access(request)
+
     file_path = settings["vault_dir"] / "preview" / f"{photo_id}.webp"
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Preview not found")
     return FileResponse(
         path=file_path,
         media_type="image/webp",
-        headers=IMMUTABLE_CACHE_HEADERS,
+        headers=PRIVATE_NO_STORE_HEADERS if is_private else IMMUTABLE_CACHE_HEADERS,
     )
 
 
 @app.get("/media/original/{photo_id}")
-def get_original(photo_id: str) -> FileResponse:
+def get_original(photo_id: str, request: Request) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
     conn = _open_db(settings["db_path"])
     try:
         row = conn.execute(
-            "SELECT original_filename, stored_ext FROM photos WHERE id = ?;",
+            "SELECT original_filename, stored_ext, is_private FROM photos WHERE id = ?;",
             (photo_id,),
         ).fetchone()
     finally:
@@ -1084,6 +1264,10 @@ def get_original(photo_id: str) -> FileResponse:
 
     if not row:
         raise HTTPException(status_code=404, detail="Photo not found")
+
+    is_private = int(row["is_private"]) == 1
+    if is_private:
+        require_private_access(request)
 
     target = settings["vault_dir"] / "originals" / f"{photo_id}{row['stored_ext']}"
     if not target.is_file():
@@ -1094,4 +1278,5 @@ def get_original(photo_id: str) -> FileResponse:
         path=target,
         media_type=media_type or "application/octet-stream",
         filename=row["original_filename"],
+        headers=PRIVATE_NO_STORE_HEADERS if is_private else None,
     )

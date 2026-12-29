@@ -22,6 +22,7 @@ interface PlateSeed {
   shutter: string;
   iso: number;
   takenAt: string;
+  private?: boolean;
 }
 
 function buildArtPlateUri(seed: PlateSeed): string {
@@ -336,15 +337,68 @@ const SEEDS: PlateSeed[] = [
     iso: 200,
     takenAt: "2026-09-01T18:48:33Z",
   },
+  {
+    id: "d3k-priv-01-study",
+    title: "Darkroom Proof Study I",
+    album: "Darkroom Proofs",
+    width: 3872,
+    height: 2592,
+    dominantColor: "#484742",
+    palette: ["#B5B0A4", "#484742", "#121310", "#EDE6D8"],
+    motif: "window",
+    lens: "AF-S DX NIKKOR 35mm f/1.8G",
+    focalLength: "35mm",
+    aperture: "f/1.8",
+    shutter: "1/60s",
+    iso: 800,
+    takenAt: "2026-11-18T21:14:10Z",
+    private: true,
+  },
+  {
+    id: "d3k-priv-02-study",
+    title: "Private Contact Frame II",
+    album: "Private Study",
+    width: 2592,
+    height: 3872,
+    dominantColor: "#635E56",
+    palette: ["#CBC3B6", "#635E56", "#161614", "#EFE8DA"],
+    motif: "arch",
+    lens: "AF-S DX NIKKOR 35mm f/1.8G",
+    focalLength: "35mm",
+    aperture: "f/2.2",
+    shutter: "1/125s",
+    iso: 400,
+    takenAt: "2026-11-15T19:42:05Z",
+    private: true,
+  },
+  {
+    id: "d3k-priv-03-study",
+    title: "Silver Negatives Vault III",
+    album: "Darkroom Proofs",
+    width: 2800,
+    height: 3500,
+    dominantColor: "#545653",
+    palette: ["#C6C7C2", "#545653", "#111311", "#F2F1EC"],
+    motif: "monolith",
+    lens: "AF-S DX 18-55mm f/3.5-5.6G VR",
+    focalLength: "32mm",
+    aperture: "f/4.5",
+    shutter: "1/100s",
+    iso: 400,
+    takenAt: "2026-11-10T22:08:40Z",
+    private: true,
+  },
 ];
 
 export const MOCK_CATALOG: Photo[] = SEEDS.map((seed) => {
   const plateUri = buildArtPlateUri(seed);
+  const isPrivate = Boolean(seed.private);
   return {
     id: seed.id,
     title: seed.title,
     album: seed.album,
-    featured: seed.album === "Featured",
+    featured: !isPrivate && seed.album === "Featured",
+    private: isPrivate,
     width: seed.width,
     height: seed.height,
     aspectRatio: Number((seed.width / seed.height).toFixed(6)),

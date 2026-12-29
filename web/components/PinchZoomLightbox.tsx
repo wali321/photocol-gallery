@@ -18,6 +18,7 @@ interface PinchZoomLightboxProps {
   onClose: () => void;
   onNavigate: (photo: Photo) => void;
   onToggleFeatured?: (photo: Photo, pin: string) => Promise<void>;
+  onTogglePrivate?: (photo: Photo, pin: string) => Promise<void>;
   onDeletePhoto?: (photo: Photo, pin: string) => Promise<void>;
 }
 
@@ -116,6 +117,7 @@ export function PinchZoomLightbox({
   onClose,
   onNavigate,
   onToggleFeatured,
+  onTogglePrivate,
   onDeletePhoto,
 }: PinchZoomLightboxProps) {
   const [darkroom, setDarkroom] = useState(false);
@@ -131,9 +133,9 @@ export function PinchZoomLightbox({
   } | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [showPinPrompt, setShowPinPrompt] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"feature" | "delete" | null>(
-    null
-  );
+  const [pendingAction, setPendingAction] = useState<
+    "feature" | "private" | "delete" | null
+  >(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -375,6 +377,29 @@ export function PinchZoomLightbox({
     }
   };
 
+  const executeTogglePrivate = async (pinToUse: string) => {
+    if (!photo || !onTogglePrivate || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await onTogglePrivate(photo, pinToUse);
+      setStoredUploadPin(pinToUse);
+      setShowPinPrompt(false);
+      setPendingAction(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Update failed";
+      setActionError(msg);
+      if (msg.toLowerCase().includes("pin")) {
+        setStoredUploadPin("");
+        setPinInput("");
+        setShowPinPrompt(true);
+        setPendingAction("private");
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleFeatureClick = () => {
     if (!photo || !onToggleFeatured || actionBusy) return;
     const stored = pinInput.trim() || getStoredUploadPin();
@@ -385,6 +410,18 @@ export function PinchZoomLightbox({
       return;
     }
     void executeToggleFeatured(stored);
+  };
+
+  const handlePrivateClick = () => {
+    if (!photo || !onTogglePrivate || actionBusy) return;
+    const stored = pinInput.trim() || getStoredUploadPin();
+    if (!stored) {
+      setPendingAction("private");
+      setShowPinPrompt(true);
+      setActionError(null);
+      return;
+    }
+    void executeTogglePrivate(stored);
   };
 
   const handleDeleteClick = () => {
@@ -409,6 +446,8 @@ export function PinchZoomLightbox({
     if (!cleaned) return;
     if (pendingAction === "delete") {
       void executeDeletePhoto(cleaned);
+    } else if (pendingAction === "private") {
+      void executeTogglePrivate(cleaned);
     } else {
       void executeToggleFeatured(cleaned);
     }
@@ -1039,7 +1078,7 @@ export function PinchZoomLightbox({
                 {zoomLabel}
               </span>
 
-              {!isMockMode && onToggleFeatured && (
+              {!isMockMode && onToggleFeatured && !photo.private && (
                 <button
                   type="button"
                   disabled={actionBusy}
@@ -1047,6 +1086,17 @@ export function PinchZoomLightbox({
                   className={`min-h-[36px] shrink-0 cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors sm:min-h-[32px] ${divider} hover:opacity-80 disabled:opacity-45`}
                 >
                   {photo.featured ? "Featured ✓" : "Feature"}
+                </button>
+              )}
+
+              {!isMockMode && onTogglePrivate && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={handlePrivateClick}
+                  className={`min-h-[36px] shrink-0 cursor-pointer border px-2.5 py-1 uppercase tracking-[0.08em] transition-colors sm:min-h-[32px] ${divider} hover:opacity-80 disabled:opacity-45`}
+                >
+                  {photo.private ? "Private ✓ (Make Public)" : "Make Private"}
                 </button>
               )}
 

@@ -6,6 +6,7 @@ import { EditorialHero } from "@/components/EditorialHero";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
 import { ScrollProgressBar } from "@/components/ScrollProgressBar";
+import { SiteHeader } from "@/components/SiteHeader";
 import { UploadDrawer } from "@/components/UploadDrawer";
 import {
   batchDeletePhotos,
@@ -350,6 +351,16 @@ export function PortfolioShell({
     [refreshArchive]
   );
 
+  const handleTogglePrivate = useCallback(
+    async (photo: Photo, pin: string) => {
+      const nextPrivate = !photo.private;
+      await updatePhoto(photo.id, { private: nextPrivate }, pin);
+      setSelectedPhoto(null);
+      await refreshArchive();
+    },
+    [refreshArchive]
+  );
+
   const handleDeletePhoto = useCallback(
     async (photo: Photo, pin: string) => {
       await deletePhoto(photo.id, pin);
@@ -373,6 +384,16 @@ export function PortfolioShell({
     async (isFeatured: boolean, pin: string) => {
       const ids = Array.from(selectedIds);
       await batchUpdatePhotos(ids, { featured: isFeatured }, pin);
+      clearSelection();
+      await refreshArchive();
+    },
+    [selectedIds, clearSelection, refreshArchive]
+  );
+
+  const handleBatchSetPrivate = useCallback(
+    async (isPrivate: boolean, pin: string) => {
+      const ids = Array.from(selectedIds);
+      await batchUpdatePhotos(ids, { private: isPrivate }, pin);
       clearSelection();
       await refreshArchive();
     },
@@ -437,81 +458,19 @@ export function PortfolioShell({
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--ink-primary)]">
       <ScrollProgressBar />
 
-      {/* Sticky Editorial Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-paper-translucent)] pt-[env(safe-area-inset-top)] backdrop-blur-xs">
-        <div className="archival-container flex min-h-[var(--header-height)] items-center justify-between gap-2 py-2 sm:gap-4 sm:py-2.5">
-          <div className="flex min-w-0 items-center gap-3 lg:gap-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-xs font-medium tracking-[0.14em] text-[var(--ink-primary)] sm:tracking-[0.16em] tv:text-sm">
-                MONOGRAPH 01
-              </span>
-              <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] md:inline tv:text-xs">
-                / NIKON D3000
-              </span>
-            </div>
-
-            <nav
-              aria-label="Quick album filters"
-              className="hidden items-center gap-1.5 border-l border-[var(--border-hairline)] pl-4 lg:flex"
-            >
-              {quickAlbums.map((alb) => {
-                const selected = activeAlbum.toLowerCase() === alb.toLowerCase();
-                return (
-                  <button
-                    key={alb}
-                    type="button"
-                    onClick={() => handleQuickAlbumSelect(alb)}
-                    className={`cursor-pointer px-2 py-1 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors tv:px-2.5 tv:text-xs ${
-                      selected
-                        ? "bg-[var(--ink-primary)] text-[var(--bg-paper)]"
-                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {alb}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-muted)] sm:gap-2.5 tv:gap-3 tv:text-xs">
-            <span aria-live="polite" className="hidden xl:inline">
-              {statusText}
-            </span>
-            <span className="hidden md:inline">{health.total_photos} PLATES</span>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-              className="hidden min-h-[34px] cursor-pointer items-center border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] md:inline-flex"
-            >
-              {isFullscreen ? "Exit" : "Fullscreen"}
-              <span className="hidden lg:inline"> [F]</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle Darkroom Mode"
-              className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px]"
-            >
-              <span className="sm:hidden">
-                {theme === "dark" ? "Light" : "Dark"}
-              </span>
-              <span className="hidden sm:inline">
-                {theme === "dark" ? "Daylight [T]" : "Darkroom [T]"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px]"
-            >
-              Upload
-              <span className="hidden sm:inline"> [U]</span>
-            </button>
-          </div>
-        </div>
-      </header>
+      <SiteHeader
+        activePage="archive"
+        totalPlates={health.total_photos}
+        statusText={statusText}
+        quickAlbums={quickAlbums}
+        activeAlbum={activeAlbum}
+        onQuickAlbumSelect={handleQuickAlbumSelect}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={toggleFullscreen}
+        onOpenUpload={() => setUploadOpen(true)}
+      />
 
       <main>
         <EditorialHero
@@ -550,10 +509,12 @@ export function PortfolioShell({
         totalVisible={photos.length}
         albums={albums}
         isMockMode={isMockActive}
+        isPrivateView={false}
         onSelectAll={selectAllVisible}
         onClearSelection={clearSelection}
         onMoveToAlbum={handleBatchMoveToAlbum}
         onSetFeatured={handleBatchSetFeatured}
+        onSetPrivate={handleBatchSetPrivate}
         onDownloadZip={handleBatchDownloadZip}
         onDeleteSelected={handleBatchDelete}
       />
@@ -574,6 +535,7 @@ export function PortfolioShell({
         onClose={() => setSelectedPhoto(null)}
         onNavigate={setSelectedPhoto}
         onToggleFeatured={handleToggleFeatured}
+        onTogglePrivate={handleTogglePrivate}
         onDeletePhoto={handleDeletePhoto}
       />
     </div>

@@ -21,9 +21,33 @@ const FORCE_MOCK =
   (process.env.NEXT_PUBLIC_USE_MOCK ?? "").trim().toLowerCase() === "true";
 
 const UPLOAD_PIN_STORAGE_KEY = "photocol_upload_pin";
+const MOCK_PRIVATE_STORAGE_KEY = "photocol_mock_private_unlocked";
+const MOCK_PRIVATE_PASSWORD = "1234";
 
 export function isForcedMockMode(): boolean {
   return FORCE_MOCK;
+}
+
+function getMockPrivateUnlocked(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(MOCK_PRIVATE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setMockPrivateUnlocked(unlocked: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (unlocked) {
+      window.sessionStorage.setItem(MOCK_PRIVATE_STORAGE_KEY, "1");
+    } else {
+      window.sessionStorage.removeItem(MOCK_PRIVATE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
 }
 
 function getRequestBase(): string {
@@ -62,9 +86,14 @@ export function queryMockCatalog(query: PhotosQuery = {}): PhotosResponse {
   const lensFilter = query.lens?.trim().toLowerCase();
   const cameraFilter = query.camera?.trim().toLowerCase();
   const search = query.q?.trim().toLowerCase();
+  const wantPrivate = query.visibility === "private";
   const limit = query.limit ?? 24;
 
-  const filtered = MOCK_CATALOG.filter((photo) => {
+  const visibilityPool = MOCK_CATALOG.filter((photo) =>
+    wantPrivate ? Boolean(photo.private) : !photo.private
+  );
+
+  const filtered = visibilityPool.filter((photo) => {
     if (
       albumFilter &&
       albumFilter !== "all" &&
@@ -101,9 +130,9 @@ export function queryMockCatalog(query: PhotosQuery = {}): PhotosResponse {
   const nextCursor =
     startIndex + limit < filtered.length ? String(startIndex + limit) : null;
 
-  const albums = Array.from(new Set(MOCK_CATALOG.map((p) => p.album))).sort();
+  const albums = Array.from(new Set(visibilityPool.map((p) => p.album))).sort();
   const lenses = Array.from(
-    new Set(MOCK_CATALOG.map((p) => p.exif.lens))
+    new Set(visibilityPool.map((p) => p.exif.lens))
   ).sort();
 
   return {
@@ -116,22 +145,18 @@ export function queryMockCatalog(query: PhotosQuery = {}): PhotosResponse {
 }
 
 export function getMockFeatured(): Photo[] {
-  const featured = MOCK_CATALOG.filter(
-    (p) => p.featured || p.album === "Featured"
+  return MOCK_CATALOG.filter(
+    (p) => !p.private && (p.featured || p.album === "Featured")
   );
-  if (featured.length >= 9) {
-    return featured.slice(0, 9);
-  }
-  const rest = MOCK_CATALOG.filter((p) => !p.featured && p.album !== "Featured");
-  return [...featured, ...rest].slice(0, 9);
 }
 
 export async function fetchHealth(): Promise<HealthStatus> {
+  const publicCount = MOCK_CATALOG.filter((p) => !p.private).length;
   if (FORCE_MOCK) {
     return {
       status: "mock",
       vault_online: true,
-      total_photos: MOCK_CATALOG.length,
+      total_photos: publicCount,
     };
   }
 
@@ -147,7 +172,7 @@ export async function fetchHealth(): Promise<HealthStatus> {
     return {
       status: "mock",
       vault_online: true,
-      total_photos: MOCK_CATALOG.length,
+      total_photos: publicCount,
     };
   }
 }
@@ -158,9 +183,12 @@ export async function fetchFeaturedPhotos(): Promise<Photo[]> {
   }
 
   try {
-    const res = await fetch(`${getRequestBase()}/api/featured`, {
-      cache: "no-store",
-    });
+    const res = await fetch(
+      `${getRequestBase()}/api/featured?strict=true&limit=200`,
+      {
+        cache: "no-store",
+      }
+    );
     if (!res.ok) {
       throw new Error(`Featured request failed with ${res.status}`);
     }
@@ -175,6 +203,9 @@ export async function fetchPhotos(
   query: PhotosQuery = {}
 ): Promise<PhotosResponse> {
   if (FORCE_MOCK) {
+    if (query.visibility === "private" && !getMockPrivateUnlocked()) {
+      throw new Error("Private gallery is locked");
+    }
     return queryMockCatalog(query);
   }
 
@@ -185,12 +216,19 @@ export async function fetchPhotos(
   if (query.lens && query.lens !== "All") params.set("lens", query.lens);
   if (query.camera && query.camera !== "All") params.set("camera", query.camera);
   if (query.q) params.set("q", query.q);
+  if (query.visibility === "private") params.set("visibility", "private");
 
   const qs = params.toString();
+  let authLockedError = false;
   try {
     const res = await fetch(`${getRequestBase()}/api/photos${qs ? `?${qs}` : ""}`, {
       cache: "no-store",
+      credentials: "include",
     });
+    if (res.status === 401 && query.visibility === "private") {
+      authLockedError = true;
+      throw new Error("Private gallery is locked");
+    }
     if (!res.ok) {
       throw new Error(`Photos request failed with ${res.status}`);
     }
@@ -199,8 +237,90 @@ export async function fetchPhotos(
       ...data,
       photos: (data.photos ?? []).map(normalizePhoto),
     };
-  } catch {
+  } catch (err) {
+    if (authLockedError) {
+      throw err instanceof Error ? err : new Error("Private gallery is locked");
+    }
+    if (query.visibility === "private" && !getMockPrivateUnlocked()) {
+      throw new Error("Private gallery is locked");
+    }
     return queryMockCatalog(query);
+  }
+}
+
+export async function fetchPrivateStatus(): Promise<{
+  unlocked: boolean;
+  isMock: boolean;
+}> {
+  if (FORCE_MOCK) {
+    return { unlocked: getMockPrivateUnlocked(), isMock: true };
+  }
+
+  try {
+    const res = await fetch(`${getRequestBase()}/api/private/status`, {
+      cache: "no-store",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      throw new Error(`Status check failed (${res.status})`);
+    }
+    const data = (await res.json()) as { unlocked?: boolean };
+    return { unlocked: Boolean(data.unlocked), isMock: false };
+  } catch {
+    return { unlocked: getMockPrivateUnlocked(), isMock: true };
+  }
+}
+
+export async function unlockPrivateGallery(
+  password: string
+): Promise<{ unlocked: boolean }> {
+  const cleaned = password.trim();
+  if (!cleaned) {
+    throw new Error("Enter private gallery password");
+  }
+
+  if (FORCE_MOCK) {
+    if (cleaned !== MOCK_PRIVATE_PASSWORD) {
+      throw new Error("Invalid private gallery password");
+    }
+    setMockPrivateUnlocked(true);
+    return { unlocked: true };
+  }
+
+  try {
+    const res = await fetch(`${getRequestBase()}/api/private/unlock`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ password: cleaned }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(err.detail || "Invalid private gallery password");
+    }
+    return (await res.json()) as { unlocked: boolean };
+  } catch (err) {
+    if (err instanceof TypeError) {
+      if (cleaned !== MOCK_PRIVATE_PASSWORD) {
+        throw new Error("Invalid private gallery password");
+      }
+      setMockPrivateUnlocked(true);
+      return { unlocked: true };
+    }
+    throw err;
+  }
+}
+
+export async function lockPrivateGallery(): Promise<void> {
+  setMockPrivateUnlocked(false);
+  if (FORCE_MOCK) return;
+  try {
+    await fetch(`${getRequestBase()}/api/private/lock`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch {
+    // ignore offline lock errors after clearing local mock session
   }
 }
 
@@ -231,6 +351,7 @@ export interface UploadSingleParams {
   album: string;
   title?: string;
   featured: boolean;
+  isPrivate?: boolean;
   pin: string;
   onProgress?: (percent: number) => void;
 }
@@ -240,6 +361,7 @@ export function uploadPhotoFile({
   album,
   title,
   featured,
+  isPrivate = false,
   pin,
   onProgress,
 }: UploadSingleParams): Promise<Photo> {
@@ -253,6 +375,7 @@ export function uploadPhotoFile({
     const xhr = new XMLHttpRequest();
     const url = `${PUBLIC_API_BASE}/api/upload`;
     xhr.open("POST", url, true);
+    xhr.withCredentials = true;
     xhr.setRequestHeader("X-Upload-Pin", pin.trim());
 
     xhr.upload.onprogress = (event) => {
@@ -297,7 +420,8 @@ export function uploadPhotoFile({
     if (title && title.trim()) {
       formData.append("title", title.trim());
     }
-    formData.append("featured", featured ? "true" : "false");
+    formData.append("featured", isPrivate ? "false" : featured ? "true" : "false");
+    formData.append("private", isPrivate ? "true" : "false");
 
     xhr.send(formData);
   });
@@ -305,7 +429,7 @@ export function uploadPhotoFile({
 
 export async function updatePhoto(
   id: string,
-  patch: { title?: string; album?: string; featured?: boolean },
+  patch: { title?: string; album?: string; featured?: boolean; private?: boolean },
   pin: string
 ): Promise<Photo> {
   if (FORCE_MOCK) {
@@ -314,6 +438,7 @@ export async function updatePhoto(
 
   const res = await fetch(`${PUBLIC_API_BASE}/api/photos/${id}`, {
     method: "PATCH",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       "X-Upload-Pin": pin.trim(),
@@ -337,6 +462,7 @@ export async function deletePhoto(id: string, pin: string): Promise<void> {
 
   const res = await fetch(`${PUBLIC_API_BASE}/api/photos/${id}`, {
     method: "DELETE",
+    credentials: "include",
     headers: {
       "X-Upload-Pin": pin.trim(),
     },
@@ -350,7 +476,7 @@ export async function deletePhoto(id: string, pin: string): Promise<void> {
 
 export async function batchUpdatePhotos(
   ids: string[],
-  patch: { album?: string; featured?: boolean },
+  patch: { album?: string; featured?: boolean; private?: boolean },
   pin: string
 ): Promise<{ updated: number }> {
   if (FORCE_MOCK) {
@@ -359,6 +485,7 @@ export async function batchUpdatePhotos(
 
   const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/update`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       "X-Upload-Pin": pin.trim(),
@@ -384,6 +511,7 @@ export async function batchDeletePhotos(
 
   const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/delete`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       "X-Upload-Pin": pin.trim(),
@@ -406,6 +534,7 @@ export async function batchDownloadPhotos(ids: string[]): Promise<Blob> {
 
   const res = await fetch(`${PUBLIC_API_BASE}/api/photos/batch/download`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
     },

@@ -9,10 +9,12 @@ interface BatchActionBarProps {
   totalVisible: number;
   albums: string[];
   isMockMode: boolean;
+  isPrivateView?: boolean;
   onSelectAll: () => void;
   onClearSelection: () => void;
   onMoveToAlbum: (album: string, pin: string) => Promise<void>;
   onSetFeatured: (featured: boolean, pin: string) => Promise<void>;
+  onSetPrivate?: (isPrivate: boolean, pin: string) => Promise<void>;
   onDownloadZip: () => Promise<void>;
   onDeleteSelected: (pin: string) => Promise<void>;
 }
@@ -20,6 +22,7 @@ interface BatchActionBarProps {
 type PendingPinAction =
   | { type: "move"; album: string }
   | { type: "feature"; featured: boolean }
+  | { type: "private"; isPrivate: boolean }
   | { type: "delete" };
 
 const DOCK_EASE = [0.16, 1, 0.3, 1] as const;
@@ -29,10 +32,12 @@ export function BatchActionBar({
   totalVisible,
   albums,
   isMockMode,
+  isPrivateView = false,
   onSelectAll,
   onClearSelection,
   onMoveToAlbum,
   onSetFeatured,
+  onSetPrivate,
   onDownloadZip,
   onDeleteSelected,
 }: BatchActionBarProps) {
@@ -84,6 +89,10 @@ export function BatchActionBar({
         }
       } else if (action.type === "feature") {
         await onSetFeatured(action.featured, pinToUse);
+      } else if (action.type === "private") {
+        if (onSetPrivate) {
+          await onSetPrivate(action.isPrivate, pinToUse);
+        }
       } else if (action.type === "delete") {
         await onDeleteSelected(pinToUse);
         setConfirmDelete(false);
@@ -236,27 +245,51 @@ export function BatchActionBar({
                       </button>
                     </div>
 
-                    {/* Feature / Unfeature */}
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction)}
-                      onClick={() =>
-                        triggerWithPin({ type: "feature", featured: true })
-                      }
-                      className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
-                    >
-                      Feature
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction)}
-                      onClick={() =>
-                        triggerWithPin({ type: "feature", featured: false })
-                      }
-                      className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
-                    >
-                      Unfeature
-                    </button>
+                    {/* Feature / Unfeature (public only) & Private Vault Move */}
+                    {!isPrivateView && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyAction)}
+                          onClick={() =>
+                            triggerWithPin({ type: "feature", featured: true })
+                          }
+                          className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
+                        >
+                          Feature
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(busyAction)}
+                          onClick={() =>
+                            triggerWithPin({ type: "feature", featured: false })
+                          }
+                          className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
+                        >
+                          Unfeature
+                        </button>
+                      </>
+                    )}
+
+                    {onSetPrivate && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() =>
+                          triggerWithPin({
+                            type: "private",
+                            isPrivate: !isPrivateView,
+                          })
+                        }
+                        className="min-h-[36px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 hover:border-[var(--ink-primary)] disabled:opacity-40 sm:min-h-[32px]"
+                      >
+                        {busyAction === "private"
+                          ? "Moving…"
+                          : isPrivateView
+                          ? "Make Public"
+                          : "Make Private"}
+                      </button>
+                    )}
                   </>
                 )}
 

@@ -12,6 +12,7 @@ interface UploadDrawerProps {
   open: boolean;
   albums: string[];
   isMockMode: boolean;
+  defaultPrivate?: boolean;
   onClose: () => void;
   onUploadComplete: () => Promise<void> | void;
 }
@@ -38,6 +39,7 @@ export function UploadDrawer({
   open,
   albums,
   isMockMode,
+  defaultPrivate = false,
   onClose,
   onUploadComplete,
 }: UploadDrawerProps) {
@@ -48,6 +50,7 @@ export function UploadDrawer({
   const [customAlbum, setCustomAlbum] = useState<string>("");
   const [singleTitle, setSingleTitle] = useState<string>("");
   const [featured, setFeatured] = useState<boolean>(false);
+  const [isPrivate, setIsPrivate] = useState<boolean>(defaultPrivate);
   const [pin, setPin] = useState<string>("");
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
@@ -57,8 +60,12 @@ export function UploadDrawer({
     if (open) {
       setPin(getStoredUploadPin());
       setBannerError(null);
+      setIsPrivate(defaultPrivate);
+      if (defaultPrivate) {
+        setFeatured(false);
+      }
     }
-  }, [open]);
+  }, [open, defaultPrivate]);
 
   useEffect(() => {
     if (!open) return;
@@ -156,7 +163,8 @@ export function UploadDrawer({
           file: item.file,
           album: resolvedAlbum,
           title: queue.length === 1 ? singleTitle : undefined,
-          featured,
+          featured: isPrivate ? false : featured,
+          isPrivate,
           pin: pin.trim(),
           onProgress: (pct) => {
             setQueue((prev) =>
@@ -361,15 +369,36 @@ export function UploadDrawer({
                   </div>
                 )}
 
-                <label className="flex min-h-[44px] cursor-pointer items-center justify-between border border-[var(--border-hairline)] px-3.5 py-2.5">
+                <label
+                  className={`flex min-h-[44px] items-center justify-between border border-[var(--border-hairline)] px-3.5 py-2.5 ${
+                    isPrivate ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                  }`}
+                >
                   <span className="font-mono text-[11px] uppercase tracking-[0.1em]">
-                    Feature in Contact Roller
+                    Feature on Featured Page
                   </span>
                   <input
                     type="checkbox"
-                    checked={featured}
-                    disabled={isUploading}
+                    checked={isPrivate ? false : featured}
+                    disabled={isUploading || isPrivate}
                     onChange={(e) => setFeatured(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--ink-primary)]"
+                  />
+                </label>
+
+                <label className="flex min-h-[44px] cursor-pointer items-center justify-between border border-[var(--border-hairline)] px-3.5 py-2.5">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.1em]">
+                    Private Gallery (Password Protected)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isPrivate}
+                    disabled={isUploading}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIsPrivate(next);
+                      if (next) setFeatured(false);
+                    }}
                     className="h-4 w-4 accent-[var(--ink-primary)]"
                   />
                 </label>

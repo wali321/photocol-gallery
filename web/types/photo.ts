@@ -8,11 +8,14 @@ export interface PhotoExif {
   takenAt: string;
 }
 
+export type PhotoVisibility = "public" | "private";
+
 export interface Photo {
   id: string;
   title: string;
   album: string;
   featured?: boolean;
+  private?: boolean;
   width: number;
   height: number;
   aspectRatio: number;
@@ -46,6 +49,7 @@ export interface PhotosQuery {
   lens?: string;
   camera?: string;
   q?: string;
+  visibility?: PhotoVisibility;
 }
 
 export type GalleryViewMode = "masonry" | "filmstrip";
