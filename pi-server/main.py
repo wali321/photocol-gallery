@@ -634,6 +634,11 @@ def _dedupe_zip_filename(original_filename: str, used: set[str]) -> str:
         counter += 1
 
 
+def _slugify_filename(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    return slug or "album"
+
+
 def _iter_zip_archive(entries: list[tuple[Path, str]]) -> Iterator[bytes]:
     sink = _StreamingZipBuffer()
     with zipfile.ZipFile(sink, mode="w", compression=zipfile.ZIP_STORED) as zf:
@@ -1102,6 +1107,64 @@ def batch_download_photos(
         headers={
             "Content-Disposition": 'attachment; filename="photocol-selection.zip"',
             "Cache-Control": "private, no-store" if includes_private else "no-store",
+        },
+    )
+
+
+@app.get("/api/albums/download")
+def download_album_zip(
+    request: Request,
+    album: str = Query(..., min_length=1),
+    visibility: str = Query(default="public"),
+) -> StreamingResponse:
+    vis = visibility.strip().lower()
+    if vis == "private":
+        require_private_access(request)
+        vis_flag = 1
+    else:
+        vis_flag = 0
+
+    clean_album = album.strip()
+    if not clean_album or clean_album.lower() == "all":
+        raise HTTPException(status_code=400, detail="Specify a concrete album name")
+
+    settings = get_settings()
+    vault_dir: Path = settings["vault_dir"]
+    conn = _open_db(settings["db_path"])
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, original_filename, stored_ext
+            FROM photos
+            WHERE LOWER(album) = LOWER(?) AND is_private = ?
+            ORDER BY taken_at DESC, id DESC;
+            """,
+            (clean_album, vis_flag),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="No matching photos in album")
+
+    used_names: set[str] = set()
+    entries: list[tuple[Path, str]] = []
+    for row in rows:
+        orig_path = vault_dir / "originals" / f"{row['id']}{row['stored_ext']}"
+        if orig_path.is_file():
+            arcname = _dedupe_zip_filename(row["original_filename"], used_names)
+            entries.append((orig_path, arcname))
+
+    if not entries:
+        raise HTTPException(status_code=404, detail="Original files missing from vault")
+
+    zip_filename = f"{_slugify_filename(clean_album)}.zip"
+    return StreamingResponse(
+        _iter_zip_archive(entries),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_filename}"',
+            "Cache-Control": "private, no-store" if vis_flag == 1 else "no-store",
         },
     )
 

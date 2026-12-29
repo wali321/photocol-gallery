@@ -13,6 +13,7 @@ import {
   batchDownloadPhotos,
   batchUpdatePhotos,
   deletePhoto,
+  downloadAlbumZip,
   fetchFeaturedPhotos,
   fetchHealth,
   fetchPhotos,
@@ -487,11 +488,13 @@ export function PortfolioShell({
             activeLens={activeLens}
             selectionMode={selectionMode}
             selectedIds={selectedIds}
+            isMockMode={isMockActive}
             onAlbumChange={handleAlbumChange}
             onLensChange={handleLensChange}
             onToggleSelectionMode={toggleSelectionMode}
             onToggleSelect={handleToggleSelect}
             onSelectPhoto={setSelectedPhoto}
+            onDownloadAlbum={(album) => downloadAlbumZip(album, "public")}
             hasMore={Boolean(nextCursor)}
             loadingMore={loadingMore}
             onLoadMore={handleLoadMore}

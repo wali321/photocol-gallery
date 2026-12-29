@@ -13,6 +13,7 @@ import {
   batchDownloadPhotos,
   batchUpdatePhotos,
   deletePhoto,
+  downloadAlbumZip,
   fetchHealth,
   fetchPhotos,
   fetchPrivateStatus,
@@ -605,11 +606,13 @@ export function PrivateGalleryShell() {
                 activeLens={activeLens}
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
+                isMockMode={isMockBackend}
                 onAlbumChange={handleAlbumChange}
                 onLensChange={handleLensChange}
                 onToggleSelectionMode={toggleSelectionMode}
                 onToggleSelect={handleToggleSelect}
                 onSelectPhoto={setSelectedPhoto}
+                onDownloadAlbum={(album) => downloadAlbumZip(album, "private")}
                 hasMore={Boolean(nextCursor)}
                 loadingMore={loadingMore}
                 onLoadMore={handleLoadMore}

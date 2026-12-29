@@ -12,11 +12,13 @@ interface InteractiveGalleryProps {
   activeLens: string;
   selectionMode: boolean;
   selectedIds: Set<string>;
+  isMockMode?: boolean;
   onAlbumChange: (album: string) => void;
   onLensChange: (lens: string) => void;
   onToggleSelectionMode: () => void;
   onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
+  onDownloadAlbum?: (album: string) => void;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
@@ -342,6 +344,7 @@ interface PhotoGroupSectionProps {
   onHoverChange: (id: string | null) => void;
   onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
+  onDownloadAlbum?: (album: string) => void;
 }
 
 function PhotoGroupSection({
@@ -357,6 +360,7 @@ function PhotoGroupSection({
   onHoverChange,
   onToggleSelect,
   onSelectPhoto,
+  onDownloadAlbum,
 }: PhotoGroupSectionProps) {
   const columns = useMemo(() => {
     const buckets: Photo[][] = Array.from({ length: columnCount }, () => []);
@@ -379,13 +383,24 @@ function PhotoGroupSection({
   return (
     <div className="space-y-5 sm:space-y-6">
       {label && (
-        <div className="flex items-baseline justify-between border-b border-[var(--border-hairline)] pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
           <h3 className="text-base font-medium tracking-[-0.02em] text-[var(--ink-primary)] sm:text-lg tv:text-xl">
             {label}
           </h3>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]">
-            {photos.length} {photos.length === 1 ? "Plate" : "Plates"}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]">
+              {photos.length} {photos.length === 1 ? "Plate" : "Plates"}
+            </span>
+            {onDownloadAlbum && (
+              <button
+                type="button"
+                onClick={() => onDownloadAlbum(label)}
+                className="min-h-[34px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] tv:text-xs"
+              >
+                Download ZIP
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -447,11 +462,13 @@ export function InteractiveGallery({
   activeLens,
   selectionMode,
   selectedIds,
+  isMockMode = false,
   onAlbumChange,
   onLensChange,
   onToggleSelectionMode,
   onToggleSelect,
   onSelectPhoto,
+  onDownloadAlbum,
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -658,6 +675,19 @@ export function InteractiveGallery({
               })}
             </div>
 
+            {!isMockMode &&
+              onDownloadAlbum &&
+              activeAlbum !== "All" &&
+              photos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onDownloadAlbum(activeAlbum)}
+                  className="min-h-[38px] shrink-0 cursor-pointer border border-[var(--border-hairline)] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px] tv:px-3.5 tv:text-xs"
+                >
+                  Download Album
+                </button>
+              )}
+
             <button
               type="button"
               aria-pressed={selectionMode}
@@ -779,6 +809,11 @@ export function InteractiveGallery({
                   onHoverChange={setHoveredId}
                   onToggleSelect={onToggleSelect}
                   onSelectPhoto={onSelectPhoto}
+                  onDownloadAlbum={
+                    !isMockMode && groupMode === "album"
+                      ? onDownloadAlbum
+                      : undefined
+                  }
                 />
               ))}
             </div>

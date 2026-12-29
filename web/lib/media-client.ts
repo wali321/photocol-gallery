@@ -2,6 +2,7 @@ import { MOCK_CATALOG } from "@/lib/mock-catalog";
 import type {
   HealthStatus,
   Photo,
+  PhotoVisibility,
   PhotosQuery,
   PhotosResponse,
 } from "@/types/photo";
@@ -547,4 +548,33 @@ export async function batchDownloadPhotos(ids: string[]): Promise<Blob> {
   }
 
   return await res.blob();
+}
+
+export function getAlbumDownloadUrl(
+  album: string,
+  visibility: PhotoVisibility = "public"
+): string {
+  const params = new URLSearchParams({
+    album: album.trim(),
+    visibility,
+  });
+  return `${PUBLIC_API_BASE}/api/albums/download?${params.toString()}`;
+}
+
+export function downloadAlbumZip(
+  album: string,
+  visibility: PhotoVisibility = "public"
+): void {
+  if (FORCE_MOCK) {
+    throw new Error("Album ZIP download requires the Raspberry Pi backend.");
+  }
+  const cleanAlbum = album.trim();
+  if (!cleanAlbum || cleanAlbum.toLowerCase() === "all") return;
+
+  const anchor = document.createElement("a");
+  anchor.href = getAlbumDownloadUrl(cleanAlbum, visibility);
+  anchor.download = "";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }
