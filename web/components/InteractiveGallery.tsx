@@ -19,6 +19,7 @@ interface InteractiveGalleryProps {
   onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
   onDownloadAlbum?: (album: string) => void;
+  onShareAlbum?: (album: string) => void;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
@@ -345,6 +346,7 @@ interface PhotoGroupSectionProps {
   onToggleSelect: (photoId: string, shiftKey: boolean) => void;
   onSelectPhoto: (photo: Photo) => void;
   onDownloadAlbum?: (album: string) => void;
+  onShareAlbum?: (album: string) => void;
 }
 
 function PhotoGroupSection({
@@ -361,6 +363,7 @@ function PhotoGroupSection({
   onToggleSelect,
   onSelectPhoto,
   onDownloadAlbum,
+  onShareAlbum,
 }: PhotoGroupSectionProps) {
   const columns = useMemo(() => {
     const buckets: Photo[][] = Array.from({ length: columnCount }, () => []);
@@ -387,10 +390,19 @@ function PhotoGroupSection({
           <h3 className="text-base font-medium tracking-[-0.02em] text-[var(--ink-primary)] sm:text-lg tv:text-xl">
             {label}
           </h3>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--ink-muted)]">
               {photos.length} {photos.length === 1 ? "Plate" : "Plates"}
             </span>
+            {onShareAlbum && (
+              <button
+                type="button"
+                onClick={() => onShareAlbum(label)}
+                className="min-h-[34px] cursor-pointer border border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] tv:text-xs"
+              >
+                Share Link
+              </button>
+            )}
             {onDownloadAlbum && (
               <button
                 type="button"
@@ -469,6 +481,7 @@ export function InteractiveGallery({
   onToggleSelect,
   onSelectPhoto,
   onDownloadAlbum,
+  onShareAlbum,
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -676,6 +689,19 @@ export function InteractiveGallery({
             </div>
 
             {!isMockMode &&
+              onShareAlbum &&
+              activeAlbum !== "All" &&
+              photos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onShareAlbum(activeAlbum)}
+                  className="min-h-[38px] shrink-0 cursor-pointer border border-[var(--border-hairline)] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] sm:min-h-[34px] tv:px-3.5 tv:text-xs"
+                >
+                  Share Link
+                </button>
+              )}
+
+            {!isMockMode &&
               onDownloadAlbum &&
               activeAlbum !== "All" &&
               photos.length > 0 && (
@@ -812,6 +838,11 @@ export function InteractiveGallery({
                   onDownloadAlbum={
                     !isMockMode && groupMode === "album"
                       ? onDownloadAlbum
+                      : undefined
+                  }
+                  onShareAlbum={
+                    !isMockMode && groupMode === "album"
+                      ? onShareAlbum
                       : undefined
                   }
                 />

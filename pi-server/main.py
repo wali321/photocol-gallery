@@ -18,13 +18,14 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import time
 import uuid
 import zipfile
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,7 @@ logging.basicConfig(
 logger = logging.getLogger("pi-server")
 
 PHOTO_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+SHARE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{12,64}$")
 IMMUTABLE_CACHE_HEADERS = {
     "Cache-Control": "public, max-age=31536000, immutable",
 }
@@ -87,6 +89,7 @@ def get_settings() -> dict[str, Any]:
     upload_pin = os.getenv("UPLOAD_PIN", "1234").strip()
     private_password = os.getenv("PRIVATE_GALLERY_PASSWORD", "").strip() or upload_pin
     public_base = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    public_share_base = os.getenv("PUBLIC_SHARE_BASE_URL", "").strip().rstrip("/")
     allowed_origins_raw = os.getenv(
         "ALLOWED_ORIGINS",
         "http://photocol.local,http://photopi.local,http://localhost:3000",
@@ -102,6 +105,7 @@ def get_settings() -> dict[str, Any]:
         "upload_pin": upload_pin,
         "private_password": private_password,
         "public_base": public_base,
+        "public_share_base": public_share_base,
         "allowed_origins": allowed_origins,
     }
 
@@ -158,6 +162,20 @@ def init_db(db_path: Path) -> sqlite3.Connection:
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_photos_private ON photos (is_private, taken_at DESC, id DESC);"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS album_shares (
+            token TEXT PRIMARY KEY,
+            album TEXT NOT NULL,
+            is_private INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            expires_at TEXT
+        );
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_album_shares_album ON album_shares (album, is_private);"
     )
     conn.commit()
     return conn
@@ -222,13 +240,58 @@ def require_private_access(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Private gallery is locked")
 
 
+def _get_valid_share(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
+    if not token or not SHARE_TOKEN_RE.match(token):
+        return None
+    row = conn.execute(
+        "SELECT * FROM album_shares WHERE token = ?;", (token,)
+    ).fetchone()
+    if not row:
+        return None
+    expires_at = row["expires_at"]
+    if expires_at:
+        try:
+            exp_dt = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+            if exp_dt <= datetime.now(tz=timezone.utc):
+                return None
+        except ValueError:
+            return None
+    return row
+
+
+def _is_photo_authorized_by_share(
+    db_path: Path, photo_id: str, share_token: str | None
+) -> bool:
+    if not share_token or not SHARE_TOKEN_RE.match(share_token):
+        return False
+    conn = _open_db(db_path)
+    try:
+        share = _get_valid_share(conn, share_token)
+        if not share:
+            return False
+        photo = conn.execute(
+            "SELECT album, is_private FROM photos WHERE id = ?;", (photo_id,)
+        ).fetchone()
+        if not photo:
+            return False
+        return (
+            str(photo["album"]).strip().lower() == str(share["album"]).strip().lower()
+            and int(photo["is_private"]) == int(share["is_private"])
+        )
+    finally:
+        conn.close()
+
+
 def _media_url(public_base: str, path: str) -> str:
     return f"{public_base}{path}" if public_base else path
 
 
-def row_to_photo(row: sqlite3.Row, public_base: str) -> dict[str, Any]:
+def row_to_photo(
+    row: sqlite3.Row, public_base: str, share_token: str | None = None
+) -> dict[str, Any]:
     photo_id = row["id"]
     is_private = bool(row["is_private"]) if "is_private" in row.keys() else False
+    suffix = f"?share={share_token}" if share_token else ""
     return {
         "id": photo_id,
         "title": row["title"],
@@ -239,9 +302,9 @@ def row_to_photo(row: sqlite3.Row, public_base: str) -> dict[str, Any]:
         "height": int(row["height"]),
         "aspectRatio": float(row["aspect_ratio"]),
         "dominantColor": row["dominant_color"],
-        "thumbUrl": _media_url(public_base, f"/media/thumb/{photo_id}.webp"),
-        "previewUrl": _media_url(public_base, f"/media/preview/{photo_id}.webp"),
-        "originalUrl": _media_url(public_base, f"/media/original/{photo_id}"),
+        "thumbUrl": _media_url(public_base, f"/media/thumb/{photo_id}.webp{suffix}"),
+        "previewUrl": _media_url(public_base, f"/media/preview/{photo_id}.webp{suffix}"),
+        "originalUrl": _media_url(public_base, f"/media/original/{photo_id}{suffix}"),
         "originalFilename": row["original_filename"],
         "exif": {
             "camera": row["camera"],
@@ -576,6 +639,12 @@ class BatchUpdatePayload(BaseModel):
 
 class BatchIdsPayload(BaseModel):
     ids: list[str]
+
+
+class CreateSharePayload(BaseModel):
+    album: str
+    visibility: str = "public"
+    expires_in_days: int | None = 30
 
 
 def _normalize_batch_ids(raw_ids: list[str]) -> list[str]:
@@ -1276,13 +1345,182 @@ def _is_photo_private(db_path: Path, photo_id: str) -> bool:
         conn.close()
 
 
+@app.post("/api/shares", dependencies=[Depends(verify_upload_pin)])
+def create_album_share(
+    payload: CreateSharePayload, request: Request
+) -> dict[str, Any]:
+    vis = payload.visibility.strip().lower()
+    if vis == "private":
+        require_private_access(request)
+        vis_flag = 1
+    else:
+        vis_flag = 0
+
+    clean_album = payload.album.strip()
+    if not clean_album or clean_album.lower() == "all":
+        raise HTTPException(status_code=400, detail="Specify a concrete album name")
+
+    settings = get_settings()
+    conn = _open_db(settings["db_path"])
+    try:
+        row = conn.execute(
+            """
+            SELECT album FROM photos
+            WHERE LOWER(album) = LOWER(?) AND is_private = ?
+            LIMIT 1;
+            """,
+            (clean_album, vis_flag),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="No matching photos in album")
+
+        canonical_album = str(row["album"])
+        token = secrets.token_urlsafe(18)
+        now = datetime.now(tz=timezone.utc)
+        created_at = now.isoformat().replace("+00:00", "Z")
+        expires_at: str | None = None
+        if payload.expires_in_days is not None and payload.expires_in_days > 0:
+            expires_at = (
+                (now + timedelta(days=int(payload.expires_in_days)))
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
+
+        conn.execute(
+            """
+            INSERT INTO album_shares (token, album, is_private, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?);
+            """,
+            (token, canonical_album, vis_flag, created_at, expires_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    path = f"/share/{token}"
+    public_share_base = settings["public_share_base"]
+    share_url = f"{public_share_base}{path}" if public_share_base else path
+    return {
+        "token": token,
+        "album": canonical_album,
+        "visibility": "private" if vis_flag else "public",
+        "path": path,
+        "shareUrl": share_url,
+        "expiresAt": expires_at,
+    }
+
+
+@app.delete("/api/shares/{token}", dependencies=[Depends(verify_upload_pin)])
+def revoke_album_share(token: str) -> dict[str, bool]:
+    if not SHARE_TOKEN_RE.match(token):
+        raise HTTPException(status_code=404, detail="Share link not found")
+    settings = get_settings()
+    conn = _open_db(settings["db_path"])
+    try:
+        conn.execute("DELETE FROM album_shares WHERE token = ?;", (token,))
+        conn.commit()
+        return {"revoked": True}
+    finally:
+        conn.close()
+
+
+@app.get("/api/shares/{token}")
+def get_shared_album(token: str) -> dict[str, Any]:
+    settings = get_settings()
+    conn = _open_db(settings["db_path"])
+    try:
+        share = _get_valid_share(conn, token)
+        if not share:
+            raise HTTPException(status_code=404, detail="Share link unavailable or expired")
+
+        rows = conn.execute(
+            """
+            SELECT * FROM photos
+            WHERE LOWER(album) = LOWER(?) AND is_private = ?
+            ORDER BY taken_at DESC, id DESC;
+            """,
+            (share["album"], int(share["is_private"])),
+        ).fetchall()
+
+        return {
+            "token": token,
+            "album": str(share["album"]),
+            "total": len(rows),
+            "expiresAt": share["expires_at"],
+            "downloadUrl": _media_url(
+                settings["public_base"], f"/api/shares/{token}/download"
+            ),
+            "photos": [
+                row_to_photo(r, settings["public_base"], share_token=token)
+                for r in rows
+            ],
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/shares/{token}/download")
+def download_shared_album_zip(token: str) -> StreamingResponse:
+    settings = get_settings()
+    vault_dir: Path = settings["vault_dir"]
+    conn = _open_db(settings["db_path"])
+    try:
+        share = _get_valid_share(conn, token)
+        if not share:
+            raise HTTPException(status_code=404, detail="Share link unavailable or expired")
+
+        rows = conn.execute(
+            """
+            SELECT id, original_filename, stored_ext
+            FROM photos
+            WHERE LOWER(album) = LOWER(?) AND is_private = ?
+            ORDER BY taken_at DESC, id DESC;
+            """,
+            (share["album"], int(share["is_private"])),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="No matching photos in shared album")
+
+    used_names: set[str] = set()
+    entries: list[tuple[Path, str]] = []
+    for row in rows:
+        orig_path = vault_dir / "originals" / f"{row['id']}{row['stored_ext']}"
+        if orig_path.is_file():
+            arcname = _dedupe_zip_filename(row["original_filename"], used_names)
+            entries.append((orig_path, arcname))
+
+    if not entries:
+        raise HTTPException(status_code=404, detail="Original files missing from vault")
+
+    is_private_share = int(share["is_private"]) == 1
+    zip_filename = f"{_slugify_filename(str(share['album']))}.zip"
+    return StreamingResponse(
+        _iter_zip_archive(entries),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_filename}"',
+            "Cache-Control": "private, no-store" if is_private_share else "no-store",
+        },
+    )
+
+
 @app.get("/media/thumb/{photo_id}.webp")
-def get_thumb(photo_id: str, request: Request) -> FileResponse:
+def get_thumb(
+    photo_id: str,
+    request: Request,
+    share: str | None = Query(default=None),
+) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
     is_private = _is_photo_private(settings["db_path"], photo_id)
-    if is_private:
-        require_private_access(request)
+    if is_private and not (
+        _is_private_authorized(request)
+        or _is_photo_authorized_by_share(settings["db_path"], photo_id, share)
+    ):
+        raise HTTPException(status_code=401, detail="Private gallery is locked")
 
     file_path = settings["vault_dir"] / "thumb" / f"{photo_id}.webp"
     if not file_path.is_file():
@@ -1295,12 +1533,19 @@ def get_thumb(photo_id: str, request: Request) -> FileResponse:
 
 
 @app.get("/media/preview/{photo_id}.webp")
-def get_preview(photo_id: str, request: Request) -> FileResponse:
+def get_preview(
+    photo_id: str,
+    request: Request,
+    share: str | None = Query(default=None),
+) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
     is_private = _is_photo_private(settings["db_path"], photo_id)
-    if is_private:
-        require_private_access(request)
+    if is_private and not (
+        _is_private_authorized(request)
+        or _is_photo_authorized_by_share(settings["db_path"], photo_id, share)
+    ):
+        raise HTTPException(status_code=401, detail="Private gallery is locked")
 
     file_path = settings["vault_dir"] / "preview" / f"{photo_id}.webp"
     if not file_path.is_file():
@@ -1313,7 +1558,11 @@ def get_preview(photo_id: str, request: Request) -> FileResponse:
 
 
 @app.get("/media/original/{photo_id}")
-def get_original(photo_id: str, request: Request) -> FileResponse:
+def get_original(
+    photo_id: str,
+    request: Request,
+    share: str | None = Query(default=None),
+) -> FileResponse:
     _validate_photo_id(photo_id)
     settings = get_settings()
     conn = _open_db(settings["db_path"])
@@ -1329,8 +1578,11 @@ def get_original(photo_id: str, request: Request) -> FileResponse:
         raise HTTPException(status_code=404, detail="Photo not found")
 
     is_private = int(row["is_private"]) == 1
-    if is_private:
-        require_private_access(request)
+    if is_private and not (
+        _is_private_authorized(request)
+        or _is_photo_authorized_by_share(settings["db_path"], photo_id, share)
+    ):
+        raise HTTPException(status_code=401, detail="Private gallery is locked")
 
     target = settings["vault_dir"] / "originals" / f"{photo_id}{row['stored_ext']}"
     if not target.is_file():

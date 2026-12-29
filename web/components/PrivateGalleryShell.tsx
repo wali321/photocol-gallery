@@ -6,6 +6,7 @@ import { BatchActionBar } from "@/components/BatchActionBar";
 import { InteractiveGallery } from "@/components/InteractiveGallery";
 import { PinchZoomLightbox } from "@/components/PinchZoomLightbox";
 import { ScrollProgressBar } from "@/components/ScrollProgressBar";
+import { ShareLinkToast } from "@/components/ShareLinkToast";
 import { SiteHeader } from "@/components/SiteHeader";
 import { UploadDrawer } from "@/components/UploadDrawer";
 import {
@@ -51,6 +52,7 @@ export function PrivateGalleryShell() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareAlbumTarget, setShareAlbumTarget] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -613,6 +615,7 @@ export function PrivateGalleryShell() {
                 onToggleSelect={handleToggleSelect}
                 onSelectPhoto={setSelectedPhoto}
                 onDownloadAlbum={(album) => downloadAlbumZip(album, "private")}
+                onShareAlbum={(album) => setShareAlbumTarget(album)}
                 hasMore={Boolean(nextCursor)}
                 loadingMore={loadingMore}
                 onLoadMore={handleLoadMore}
@@ -644,6 +647,12 @@ export function PrivateGalleryShell() {
             onSetPrivate={handleBatchSetPrivate}
             onDownloadZip={handleBatchDownloadZip}
             onDeleteSelected={handleBatchDelete}
+          />
+
+          <ShareLinkToast
+            album={shareAlbumTarget}
+            visibility="private"
+            onClose={() => setShareAlbumTarget(null)}
           />
 
           <UploadDrawer

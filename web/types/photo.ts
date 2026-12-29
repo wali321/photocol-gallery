@@ -53,3 +53,21 @@ export interface PhotosQuery {
 }
 
 export type GalleryViewMode = "masonry" | "filmstrip";
+
+export interface ShareLinkResponse {
+  token: string;
+  album: string;
+  visibility: PhotoVisibility;
+  path: string;
+  shareUrl: string;
+  expiresAt: string | null;
+}
+
+export interface SharedAlbumResponse {
+  token: string;
+  album: string;
+  total: number;
+  expiresAt: string | null;
+  downloadUrl: string;
+  photos: Photo[];
+}

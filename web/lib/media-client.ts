@@ -5,6 +5,8 @@ import type {
   PhotoVisibility,
   PhotosQuery,
   PhotosResponse,
+  ShareLinkResponse,
+  SharedAlbumResponse,
 } from "@/types/photo";
 
 const PUBLIC_API_BASE = (process.env.NEXT_PUBLIC_MEDIA_API_URL ?? "")
@@ -577,4 +579,94 @@ export function downloadAlbumZip(
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+export async function createAlbumShare(
+  album: string,
+  visibility: PhotoVisibility,
+  pin: string,
+  expiresInDays = 30
+): Promise<ShareLinkResponse> {
+  if (FORCE_MOCK) {
+    throw new Error("Share links require the Raspberry Pi backend.");
+  }
+
+  const res = await fetch(`${PUBLIC_API_BASE}/api/shares`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Upload-Pin": pin.trim(),
+    },
+    body: JSON.stringify({
+      album: album.trim(),
+      visibility,
+      expires_in_days: expiresInDays,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail || `Failed creating share link (${res.status})`);
+  }
+
+  return (await res.json()) as ShareLinkResponse;
+}
+
+export async function revokeAlbumShare(
+  token: string,
+  pin: string
+): Promise<void> {
+  if (FORCE_MOCK) {
+    throw new Error("Share links require the Raspberry Pi backend.");
+  }
+
+  const res = await fetch(
+    `${PUBLIC_API_BASE}/api/shares/${encodeURIComponent(token)}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        "X-Upload-Pin": pin.trim(),
+      },
+    }
+  );
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(err.detail || `Failed revoking share link (${res.status})`);
+  }
+}
+
+export async function fetchSharedAlbum(
+  token: string
+): Promise<SharedAlbumResponse | null> {
+  if (FORCE_MOCK) {
+    return null;
+  }
+
+  try {
+    const res = await fetch(
+      `${getRequestBase()}/api/shares/${encodeURIComponent(token)}`,
+      { cache: "no-store" }
+    );
+    if (res.status === 404 || res.status === 410) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(`Shared album fetch failed (${res.status})`);
+    }
+    const data = (await res.json()) as SharedAlbumResponse;
+    return {
+      ...data,
+      downloadUrl: resolveMediaUrl(data.downloadUrl),
+      photos: (data.photos ?? []).map(normalizePhoto),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getSharedAlbumDownloadUrl(token: string): string {
+  return resolveMediaUrl(`/api/shares/${encodeURIComponent(token)}/download`);
 }

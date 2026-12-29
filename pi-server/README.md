@@ -71,3 +71,30 @@ Check health on the LAN:
 ```bash
 curl -s http://photocol.local/api/health
 ```
+
+---
+
+## 5. Share Albums Over the Internet (Tailscale Funnel)
+
+To turn **Share Link** buttons into public HTTPS links reachable outside your home Wi-Fi (with zero router port-forwarding):
+
+```bash
+# 1. Install Tailscale on the Pi and log in
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+
+# 2. Expose Caddy (port 80) via Tailscale Funnel HTTPS
+sudo tailscale funnel --bg 80
+tailscale status
+```
+
+Take your assigned Funnel origin (for example `https://photocol.<your-tailnet>.ts.net`), add it to `/opt/gallery/pi-server/.env`, and restart the API:
+
+```ini
+PUBLIC_SHARE_BASE_URL=https://photocol.<your-tailnet>.ts.net
+ALLOWED_ORIGINS=http://photocol.local,http://photopi.local,http://localhost:3000,https://photocol.<your-tailnet>.ts.net
+```
+
+```bash
+sudo systemctl restart photo-api.service
+```
